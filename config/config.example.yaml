@@ -104,3 +104,9 @@ channels:
     entity: sensor.boiler_metereheat
     kind: gated
     gate: {entity: sensor.boiler_hpactivity, equals: "Hot Water"}
+  # Derselbe Heizstab-Zähler, aber nur außerhalb von Warmwasser = Heizbetrieb. Zählt zur Heizung.
+  heat_heater:
+    source: ha
+    entity: sensor.boiler_metereheat
+    kind: gated
+    gate: {entity: sensor.boiler_hpactivity, not_equals: "Hot Water"}

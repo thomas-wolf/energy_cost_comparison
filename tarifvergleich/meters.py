@@ -101,11 +101,16 @@ SAMPLED = ("power", "gated")
 
 
 def _gate_on(cfg, gate):
-    """Bedingungs-Sensor (z. B. boiler_hpactivity == "Hot Water"); Vergleich ohne Groß-/Kleinschreibung."""
+    """Bedingungs-Sensor (z. B. boiler_hpactivity == "Hot Water"; equals oder not_equals, jeweils auch als Liste);
+    Vergleich ohne Groß-/Kleinschreibung."""
     url = f"{cfg['home_assistant']['url'].rstrip('/')}/api/states/{gate['entity']}"
     st = str(http_json(url, headers=_ha_headers(cfg), timeout=15).get("state", "")).strip().lower()
-    want = gate["equals"] if isinstance(gate["equals"], list) else [gate["equals"]]
-    return st in [str(w).strip().lower() for w in want]
+    neg = "not_equals" in gate
+    want = gate["not_equals"] if neg else gate["equals"]
+    want = [str(w).strip().lower() for w in (want if isinstance(want, list) else [want])]
+    if neg:  # "alles außer ...", aber nicht bei ausgefallenem Sensor
+        return st not in want and st not in ("", "unknown", "unavailable")
+    return st in want
 
 
 def sample_power(cfg, db, now=None):

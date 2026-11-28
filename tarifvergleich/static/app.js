@@ -238,9 +238,13 @@ function renderSolar(d) {
       ["Netzbezug", `${nf(0).format(m.import_kwh)} kWh`],
       ["Ø Netzpreis Octopus / Tibber", `${nf(1).format(m.price_octopus_ct)} / ${nf(1).format(m.price_tibber_ct)} ct`],
     ].map(([a2, b]) => `<div><dt>${a2}</dt><dd>${b}</dd></div>`).join("");
+    const hc = m.cats.find((c) => c.id === "heat");
+    if (hc) {
+      $("#solar-kpi").insertAdjacentHTML("afterbegin", `<div class="focus"><dt>Heizkosten (Netzanteil)</dt><dd><b>${eur2(hc.cost_octopus_eur + (withVal ? hc.solar_value_octopus_eur : 0))}</b> Octopus · <b>${eur2(hc.cost_tibber_eur + (withVal ? hc.solar_value_tibber_eur : 0))}</b> Tibber · ${nf(0).format(hc.kwh)} kWh, davon ${nf(0).format(hc.solar_kwh)} kWh Solar</dd></div>`);
+    }
     const cost = (c, t) => c[`cost_${t}_eur`] + (withVal ? c[`solar_value_${t}_eur`] : 0);
     $("#t-solar").innerHTML = `<thead><tr><th>Kategorie</th><th>Verbrauch</th><th>Solaranteil</th><th>Netzanteil</th><th>Kosten Octopus</th><th>Kosten Tibber</th><th>€ je kWh (Octopus / Tibber)</th></tr></thead><tbody>` +
-      m.cats.map((c) => `<tr${c.id === "all" ? ' class="total"' : ""}><td>${c.id === "all" ? "<b>Gesamt</b>" : c.label}</td><td>${nf(0).format(c.kwh)} kWh</td><td>${nf(0).format(c.solar_kwh)} kWh</td><td>${nf(0).format(c.grid_kwh)} kWh</td><td>${eur2(cost(c, "octopus"))}</td><td>${eur2(cost(c, "tibber"))}</td><td>${c.kwh > 0 ? `${nf(3).format(cost(c, "octopus") / c.kwh)} / ${nf(3).format(cost(c, "tibber") / c.kwh)}` : "–"}</td></tr>`).join("") + "</tbody>";
+      m.cats.map((c) => `<tr${c.id === "all" ? ' class="total"' : c.id === "heat" ? ' class="focus"' : ""}><td>${c.id === "all" ? "<b>Gesamt</b>" : c.label}</td><td>${nf(0).format(c.kwh)} kWh</td><td>${nf(0).format(c.solar_kwh)} kWh</td><td>${nf(0).format(c.grid_kwh)} kWh</td><td>${eur2(cost(c, "octopus"))}</td><td>${eur2(cost(c, "tibber"))}</td><td>${c.kwh > 0 ? `${nf(3).format(cost(c, "octopus") / c.kwh)} / ${nf(3).format(cost(c, "tibber") / c.kwh)}` : "–"}</td></tr>`).join("") + "</tbody>";
   };
   sel.onchange = draw;
   $("#solar-value").onchange = draw;

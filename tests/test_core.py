@@ -191,6 +191,16 @@ def test_gated_counter_counts_only_while_gate_on():
     assert len(rows) == 1 and abs(rows[0][1] - 0.01 * 10) < 0.012, rows   # Gate bis Schritt 40: ~10 Schritte in Viertelstunde 2
 
 
+def test_gate_not_equals():
+    o = meters.http_json
+    try:
+        for state, want in (("Hot Water", False), ("Heating", True), ("unavailable", False)):
+            meters.http_json = lambda *a, **k: {"state": state}
+            assert meters._gate_on({"home_assistant": {"url": "http://x", "token": "t"}}, {"entity": "g", "not_equals": "Hot Water"}) is want
+    finally:
+        meters.http_json = o
+
+
 def test_parse_window_formats():
     assert compare.parse_window(["20:00", "07:00"]) == (1200, 420)
     assert compare.parse_window("20:00-07:00") == (1200, 420)

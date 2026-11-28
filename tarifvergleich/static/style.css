@@ -102,3 +102,5 @@ summary { cursor: pointer; font-weight: 600; }
 tr.total td { border-top: 2px solid var(--border, currentColor); }
 .controls { margin-bottom: 10px; }
 .controls select { margin-left: 4px; }
+tr.focus td { background: color-mix(in srgb, var(--s1, #2a78e4) 10%, transparent); font-weight: 600; }
+.facts .focus { grid-column: 1 / -1; }
