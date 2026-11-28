@@ -191,6 +191,20 @@ def test_gated_counter_counts_only_while_gate_on():
     assert len(rows) == 1 and abs(rows[0][1] - 0.01 * 10) < 0.012, rows   # Gate bis Schritt 40: ~10 Schritte in Viertelstunde 2
 
 
+def test_parse_window_formats():
+    assert compare.parse_window(["20:00", "07:00"]) == (1200, 420)
+    assert compare.parse_window("20:00-07:00") == (1200, 420)
+    assert compare.parse_window(["00:00", "00:00"]) == (0, 0)
+    assert compare.parse_window("ganztags") == (0, 0)
+    assert compare.parse_window([1200, "07:00"]) == (1200, 420)   # YAML-Sexagesimal
+    for bad in (["00:00-24:00x"], "0", ["20:00"]):
+        try:
+            compare.parse_window(bad)
+        except ValueError:
+            continue
+        raise AssertionError(bad)
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

@@ -4,7 +4,7 @@ import os
 
 from waitress import serve
 
-from . import config, meters, prices
+from . import compare, config, meters, prices
 from .db import Db
 from .jobs import Job, Runner
 from .tariffs import Tariffs
@@ -17,6 +17,8 @@ def main():
     os.makedirs(os.path.dirname(cfg["db_path"]) or ".", exist_ok=True)
     db = Db(cfg["db_path"])
     tariffs = Tariffs(cfg, db)
+    compare.parse_window(cfg["ev"]["shift_window"], "ev.shift_window")  # Konfigurationsfehler früh melden
+    compare.parse_window(cfg["dhw"]["window"], "dhw.window")
 
     jobs = [
         # Leistungssensoren (z. B. evcc_grid_power) alle 30 s abtasten und zu kWh integrieren

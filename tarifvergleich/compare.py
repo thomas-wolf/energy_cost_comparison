@@ -9,6 +9,7 @@ Szenarien
 
 Nicht enthalten: Batterie-Arbitrage, Haushaltsgeräte, Heizbetrieb der Wärmepumpe.
 """
+import re
 import statistics
 from collections import defaultdict
 from datetime import date, datetime, time as dtime, timedelta
@@ -25,8 +26,24 @@ SCEN_LABELS = {
 def _mins(s):
     if isinstance(s, int):  # YAML 1.1 liest unquotiertes 20:00 als Sexagesimalzahl = Minuten (1200)
         return s
-    h, m = str(s).split(":")
-    return int(h) * 60 + int(m)
+    m = re.fullmatch(r"\s*(\d{1,2}):(\d{2})\s*", str(s))
+    if not m:
+        raise ValueError(f"Ungültige Uhrzeit {s!r} – erwartet HH:MM, z. B. \"20:00\"")
+    return int(m.group(1)) * 60 + int(m.group(2))
+
+
+def parse_window(v, name="Zeitfenster"):
+    """Zeitfenster als ["20:00", "07:00"], "20:00-07:00" oder "ganztags" -> (von_min, bis_min).
+    Gleiche Start- und Endzeit (z. B. ["00:00", "00:00"]) bedeutet ganztags."""
+    if isinstance(v, str):
+        if v.strip().lower() in ("ganztags", "ganztag", "all", "24h"):
+            return 0, 0
+        parts = re.split(r"\s*[-–—,]\s*", v.strip())
+    else:
+        parts = list(v)
+    if len(parts) != 2:
+        raise ValueError(f"{name}: erwartet zwei Uhrzeiten wie [\"20:00\", \"07:00\"] oder \"ganztags\", gefunden: {v!r}")
+    return _mins(parts[0]), _mins(parts[1])
 
 
 def _in_window(minute, a, b):
@@ -148,9 +165,9 @@ def compute(cfg, db, tariffs, d_from=None, d_to=None):
     has_ev = any("ev" in d for d in data.values())
     has_dhw = any("dhw" in d for d in data.values())
 
-    w0, w1 = (_mins(x) for x in cfg["ev"]["shift_window"])
+    w0, w1 = parse_window(cfg["ev"]["shift_window"], "ev.shift_window")
     max_kwh = float(cfg["ev"]["max_kw"]) * Q / 3600.0
-    d0, d1 = (_mins(x) for x in cfg["dhw"]["window"])
+    d0, d1 = parse_window(cfg["dhw"]["window"], "dhw.window")
     dhw_n = max(1, round(float(cfg["dhw"]["duration_min"]) / 15))
 
     recs, missing_price, missing_spot_ts = [], 0, 0
