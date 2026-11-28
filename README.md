@@ -1,13 +1,13 @@
 # Tarifvergleich: Octopus vs. Tibber
 
-Vergleicht auf Viertelstundenbasis, was dein tatsächlicher Verbrauch bei Octopus (feste Tageszonen) und bei Tibber (dynamisch) gekostet hätte, inklusive Variante mit Auto-Laden in den günstigsten Nachtzeiten. Läuft als ein Docker-Container auf dem Raspi, Dashboard auf Port 8080.
+Vergleicht auf Viertelstundenbasis, was dein tatsächlicher Verbrauch bei Octopus (feste Tageszonen) und bei Tibber (dynamisch) gekostet hätte, inklusive Variante mit Auto-Laden in den günstigsten Nachtzeiten. Läuft als ein Docker-Container auf dem Raspi, Dashboard auf Port 8765 (anderer Host-Port: `TV_PORT=9000 docker compose up -d`; belegte Ports prüfst du mit `ss -tlnp`).
 
 ## Start
 
 ```bash
 cp config/config.example.yaml config/config.yaml   # anpassen (siehe unten)
 docker compose up -d --build
-# Dashboard: http://<raspi>:8080
+# Dashboard: http://<raspi>:8765
 ```
 
 Zum Ausprobieren ohne echte Daten: `python -m tarifvergleich.demo /tmp/demo.db` und danach `TV_DB=/tmp/demo.db python -m tarifvergleich`.

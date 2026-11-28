@@ -59,7 +59,7 @@ DEFAULTS = {
     # source: evcc -> path: <Punkt-Pfad in /api/state, z.B. loadpoints.0.chargeTotalImport>
     # Optional je Kanal: factor (Multiplikator auf kWh), unit (Wh|kWh|MWh, Standard: aus HA)
     "channels": {},
-    "web": {"port": 8080},
+    "web": {"port": 8765},
 }
 
 
