@@ -50,17 +50,18 @@ evcc:
 #            direction: positive (nur Werte > 0) | negative (nur Werte < 0, als Betrag)
 # Pflicht: grid_import. Optional: grid_export, ev (Auto), dhw (Warmwasser der WP).
 channels:
-  # evcc_grid_power: positiv = Bezug, negativ = Einspeisung -> ein Sensor, zwei Kanäle
+  # Netzzähler am SolarEdge-Wechselrichter (kumulierte Zählerstände, Einheit wird aus HA gelesen)
   grid_import:
     source: ha
-    entity: sensor.evcc_grid_power
-    kind: power
-    direction: positive
+    entity: sensor.solaredge_i1_m1_ac_energy_imported
   grid_export:
     source: ha
-    entity: sensor.evcc_grid_power
-    kind: power
-    direction: negative
+    entity: sensor.solaredge_i1_m1_ac_energy_exported
+  # Alternative ohne Zähler: evcc_grid_power (positiv = Bezug, negativ = Einspeisung) als Leistung
+  # grid_import:
+  #   {source: ha, entity: sensor.evcc_grid_power, kind: power, direction: positive}
+  # grid_export:
+  #   {source: ha, entity: sensor.evcc_grid_power, kind: power, direction: negative}
   # Auto: Energie der Ladesessions (setzt bei jeder Session zurück)
   ev:
     source: ha
