@@ -24,12 +24,14 @@ SCEN_LABELS = {
 
 
 def _mins(s):
-    if isinstance(s, int):  # YAML 1.1 liest unquotiertes 20:00 als Sexagesimalzahl = Minuten (1200)
-        return s
-    m = re.fullmatch(r"\s*(\d{1,2}):(\d{2})\s*", str(s))
+    """Uhrzeit -> Minuten seit Mitternacht. Akzeptiert "20:00", "7:30", "20" (volle Stunde) und Zahlen
+    (<= 24 = Stunden; größere Zahlen = Minuten, so liest YAML ein unquotiertes 20:00)."""
+    if isinstance(s, int):
+        return s * 60 if s <= 24 else s
+    m = re.fullmatch(r"\s*(\d{1,2})(?::(\d{2}))?\s*", str(s))
     if not m:
         raise ValueError(f"Ungültige Uhrzeit {s!r} – erwartet HH:MM, z. B. \"20:00\"")
-    return int(m.group(1)) * 60 + int(m.group(2))
+    return int(m.group(1)) * 60 + int(m.group(2) or 0)
 
 
 def parse_window(v, name="Zeitfenster"):

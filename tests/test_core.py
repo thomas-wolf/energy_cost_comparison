@@ -197,6 +197,9 @@ def test_parse_window_formats():
     assert compare.parse_window(["00:00", "00:00"]) == (0, 0)
     assert compare.parse_window("ganztags") == (0, 0)
     assert compare.parse_window([1200, "07:00"]) == (1200, 420)   # YAML-Sexagesimal
+    assert compare.parse_window(["00", "24"]) == (0, 1440)        # nur Stunden
+    assert compare.parse_window([0, 24]) == (0, 1440)
+    assert compare.parse_window(["7:30", "20"]) == (450, 1200)
     for bad in (["00:00-24:00x"], "0", ["20:00"]):
         try:
             compare.parse_window(bad)
