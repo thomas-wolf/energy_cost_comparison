@@ -62,15 +62,16 @@
     <div class="tablewrap"><table id="t-cons"></table></div>
   </section>
 
-  <section class="panel" id="solar-panel" hidden>
+  <section class="panel" id="solar-panel">
     <h2>Solarumlage</h2>
     <p class="hint">Autarkiegrad × Verbrauch je Kategorie: So viel Solarstrom steckt anteilig in Heizung, Warmwasser, Auto und Haus – und so viel Netzstrom bleibt zu bezahlen.</p>
-    <div class="controls">
+    <div class="warn" id="solar-missing" hidden><b>⚠</b><span>Noch keine PV-Daten. Der Kanal <code>pv_production</code> fehlt in der <code>config.yaml</code> oder hat noch nichts gesammelt (Job „meters“/„backfill“ unter „Datenstand &amp; Jobs“ prüfen). Beispiel: <code>pv_production: {source: ha, entity: sensor.solaredge_i1_ac_energy}</code></span></div>
+    <div class="controls" id="solar-controls">
       <label>Zeitraum <select id="solar-month"></select></label>
       <label><input type="checkbox" id="solar-value"> Solarstrom mit Einspeisevergütung bewerten</label>
     </div>
     <dl class="facts cols" id="solar-kpi"></dl>
-    <div class="tablewrap"><table id="t-solar"></table></div>
+    <div class="tablewrap" id="solar-table"><table id="t-solar"></table></div>
   </section>
 
   <section class="panel">

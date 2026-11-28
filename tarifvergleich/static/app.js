@@ -217,9 +217,10 @@ function render(d) {
 
 /* ---------- Solarumlage ---------- */
 function renderSolar(d) {
-  const panel = $("#solar-panel");
-  panel.hidden = !d.has_pv;
-  if (!d.has_pv) return;
+  const miss = !d.has_pv;
+  $("#solar-missing").hidden = !miss;
+  ["#solar-controls", "#solar-kpi", "#solar-table"].forEach((q) => { $(q).hidden = miss; });
+  if (miss) return;
   const sel = $("#solar-month"), keep = sel.value || "_all";
   sel.innerHTML = `<option value="_all">Gesamter Zeitraum</option>` +
     d.solar.months.slice().reverse().map((m) => `<option value="${m.key}">${mDE(m.key)}${m.days < 27 ? " (teilw.)" : ""}</option>`).join("");
