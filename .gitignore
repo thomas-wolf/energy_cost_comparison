@@ -1,0 +1,7 @@
+data/*
+!data/.gitkeep
+config/config.yaml
+__pycache__/
+*.pyc
+*.db
+*.db-*

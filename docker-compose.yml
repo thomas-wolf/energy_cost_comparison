@@ -1,0 +1,15 @@
+services:
+  tarifvergleich:
+    build: .
+    container_name: tarifvergleich
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./config:/config:ro
+      - ./data:/data
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    # environment:
+    #   TIBBER_TOKEN: "..."
+    #   HA_TOKEN: "..."

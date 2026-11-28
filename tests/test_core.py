@@ -1,0 +1,129 @@
+"""Tests für Kernlogik. Ausführen: python -m pytest -q   (oder: python tests/test_core.py)"""
+import os
+import sys
+import tempfile
+import time
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+
+from tarifvergleich import compare, config, meters, prices  # noqa: E402
+from tarifvergleich.db import Db  # noqa: E402
+from tarifvergleich.tariffs import Tariffs, build_octopus_quarters  # noqa: E402
+
+
+def mkenv():
+    cfg = config.load("/nonexistent")
+    cfg["channels"] = {"grid_import": {}, "grid_export": {}, "ev": {}}
+    db = Db(tempfile.mktemp(suffix=".db"))
+    return cfg, db, Tariffs(cfg, db)
+
+
+def test_octopus_zones_cover_day():
+    arr = build_octopus_quarters(config.DEFAULTS["octopus"]["zones"])
+    assert len(arr) == 96 and arr[0] == 28.1 and arr[8] == 21.1 and arr[4 * 19] == 33.1 and arr[95] == 28.1
+
+
+def test_zone_gap_rejected():
+    try:
+        build_octopus_quarters([{"from": "00:00", "to": "12:00", "ct": 20}])
+    except ValueError:
+        return
+    raise AssertionError("Lücke nicht erkannt")
+
+
+def test_energy_charts_parse_and_expand():
+    pts = prices.parse_energy_charts({"unix_seconds": [0, 3600], "price": [100.0, None]})
+    assert pts == [(0, 100.0)]
+    hourly = prices.expand_quarters([(0, 1.0), (3600, 2.0)])
+    assert len(hourly) == 8 and hourly[3] == (2700, 1.0) and hourly[4] == (3600, 2.0)
+
+
+def test_collect_intervals_and_gap(monkeypatch=None):
+    cfg, db, _ = mkenv()
+    cfg["channels"] = {"grid_import": {"source": "ha", "entity": "x"}}
+    vals = iter([100.0, 101.0, 104.0, 3.0])
+    orig = meters.read_channel
+    meters.read_channel = lambda c, s, cache: next(vals)
+    try:
+        t0 = 1_800_000_000 - 1_800_000_000 % 900
+        meters.collect(cfg, db, now=t0 + 20)           # erster Wert, kein Intervall
+        meters.collect(cfg, db, now=t0 + 900 + 20)     # +1 kWh in 1 Viertelstunde
+        meters.collect(cfg, db, now=t0 + 3 * 900 + 20) # +3 kWh über 2 Viertelstunden -> Lücke
+        meters.collect(cfg, db, now=t0 + 4 * 900 + 20) # Zähler-Reset -> verworfen
+    finally:
+        meters.read_channel = orig
+    with db.conn() as c:
+        rows = [(r["ts"] - t0, round(r["kwh"], 3), r["res"]) for r in c.execute("SELECT * FROM energy ORDER BY ts")]
+    assert rows == [(0, 1.0, "q"), (900, 1.5, "gap"), (1800, 1.5, "gap")], rows
+
+
+def test_shift_moves_ev_to_cheapest_and_conserves_energy():
+    cfg, db, t = mkenv()
+    # eine Nacht: 22:00-06:00 lokal, Auto lädt teuer am Abend (18:00 ist außerhalb, 22:00 drin)
+    base = 1_795_000_000
+    base -= base % 900
+    loc0 = t.local(base).replace(hour=22, minute=0, second=0, microsecond=0)
+    start = int(loc0.timestamp())
+    rows, spots = [], []
+    for i in range(32):  # 8 Stunden
+        ts = start + i * 900
+        ev = 2.0 if i < 4 else 0.0          # lädt 22:00-23:00
+        rows += [(ts, "grid_import", 0.1 + ev, "q"), (ts, "ev", ev, "q")]
+        spots.append((ts, 200.0 if i < 8 else 20.0))  # später billiger
+    with db.conn() as c:
+        c.executemany("INSERT INTO energy(ts, channel, kwh, res) VALUES(?,?,?,?)", rows)
+        c.executemany("INSERT INTO spot(ts, eur_mwh) VALUES(?,?)", spots)
+    r = compare.compute(cfg, db, t)
+    assert r["has_ev"] and abs(r["kpi"]["ev_moved_kwh"] - 8.0) < 1e-6
+    assert r["scenarios"]["tibber_ev"]["energy_eur"] < r["scenarios"]["tibber"]["energy_eur"]
+    # Energieerhaltung: gleiche kWh, nur andere Zeit
+    assert abs(r["kpi"]["import_kwh"] - (0.1 * 32 + 8.0)) < 1e-6
+
+
+def test_dhw_block_moves_to_cheapest_hour():
+    cfg, db, t = mkenv()
+    cfg["channels"]["dhw"] = {}
+    base = 1_795_000_000
+    start = int(t.local(base).replace(hour=10, minute=0, second=0, microsecond=0).timestamp())
+    rows, spots = [], []
+    for i in range(24):  # 10:00-16:00
+        ts = start + i * 900
+        dhw = 1.0 if 8 <= i < 12 else 0.0     # läuft 12:00-13:00 (teuer)
+        rows += [(ts, "grid_import", 0.1 + dhw, "q"), (ts, "dhw", dhw, "q")]
+        spots.append((ts, 50.0 if 16 <= i < 20 else 150.0))  # 14:00-15:00 am günstigsten
+    with db.conn() as c:
+        c.executemany("INSERT INTO energy(ts, channel, kwh, res) VALUES(?,?,?,?)", rows)
+        c.executemany("INSERT INTO spot(ts, eur_mwh) VALUES(?,?)", spots)
+    r = compare.compute(cfg, db, t)
+    assert r["has_dhw"] and abs(r["kpi"]["dhw_moved_kwh"] - 4.0) < 1e-6
+    assert r["breakdown"]["dhw_eur"] > 0
+    assert abs(r["kpi"]["import_kwh"] - (0.1 * 24 + 4.0)) < 1e-6
+
+
+def test_dhw_progressive_profile_changes_block_choice():
+    cfg, db, t = mkenv()
+    cfg["channels"]["dhw"] = {}
+    cfg["dhw"]["profile"] = [1, 1, 1, 5]          # Verbrauch hängt am Ende des Blocks
+    base = 1_795_000_000
+    start = int(t.local(base).replace(hour=10, minute=0, second=0, microsecond=0).timestamp())
+    rows, spots = [], []
+    # Preise: Viertelstunde 14 (=13:30) sehr billig; Block mit Gewicht am Ende soll so liegen, dass sie ans Ende fällt
+    for i in range(24):
+        ts = start + i * 900
+        dhw = 1.0 if 8 <= i < 12 else 0.0
+        rows += [(ts, "grid_import", 0.1 + dhw, "q"), (ts, "dhw", dhw, "q")]
+        spots.append((ts, 10.0 if i == 17 else 100.0))
+    with db.conn() as c:
+        c.executemany("INSERT INTO energy(ts, channel, kwh, res) VALUES(?,?,?,?)", rows)
+        c.executemany("INSERT INTO spot(ts, eur_mwh) VALUES(?,?)", spots)
+    r = compare.compute(cfg, db, t)
+    assert r["dhw_profile"]["source"] == "konfiguriert" and abs(sum(r["dhw_profile"]["shares"]) - 1) < 1e-9
+    assert r["breakdown"]["dhw_eur"] > 0
+    assert abs(r["kpi"]["import_kwh"] - (0.1 * 24 + 4.0)) < 1e-6
+
+
+if __name__ == "__main__":
+    for name, fn in list(globals().items()):
+        if name.startswith("test_"):
+            fn()
+            print("ok", name)

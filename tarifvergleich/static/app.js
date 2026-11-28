@@ -1,0 +1,255 @@
+/* Dashboard: lädt /api/compare und zeichnet Kennzahlen + Diagramme (Chart.js, lokal eingebunden). */
+const $ = (s) => document.querySelector(s);
+const nf = (d) => new Intl.NumberFormat("de-DE", { minimumFractionDigits: d, maximumFractionDigits: d });
+const eur0 = (v) => new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR", maximumFractionDigits: 0 }).format(v);
+const eur2 = (v) => new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" }).format(v);
+const signed = (v, f) => (v > 0 ? "+" : v < 0 ? "−" : "") + f(Math.abs(v));
+const dDE = (iso) => new Date(iso + "T12:00:00").toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" });
+const dShort = (iso) => new Date(iso + "T12:00:00").toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" });
+const mDE = (k) => new Date(k + "-15T12:00:00").toLocaleDateString("de-DE", { month: "short", year: "numeric" });
+const cssv = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+
+const SCEN = [
+  { id: "octopus", v: "--s1", short: "Octopus", dash: [] },
+  { id: "tibber", v: "--s2", short: "Tibber", dash: [] },
+  { id: "tibber_ev", v: "--s3", short: "Tibber optimiert", dash: [7, 4] },
+  { id: "octopus_ev", v: "--s4", short: "Octopus optimiert", dash: [7, 4] },
+];
+
+let charts = [];
+let DATA = null;
+
+/* ---------- Direkt-Beschriftung am Linienende (Legende bleibt zusätzlich) ---------- */
+const endLabels = {
+  id: "endLabels",
+  afterDatasetsDraw(chart) {
+    if (chart.width < 620) return;
+    const { ctx, chartArea } = chart;
+    const items = [];
+    chart.data.datasets.forEach((ds, i) => {
+      if (!chart.isDatasetVisible(i)) return;
+      const pts = chart.getDatasetMeta(i).data;
+      const p = pts[pts.length - 1];
+      if (p) items.push({ y: p.y, x: p.x, label: ds.short, color: ds.borderColor });
+    });
+    items.sort((a, b) => a.y - b.y);
+    for (let i = 1; i < items.length; i++) items[i].y = Math.max(items[i].y, items[i - 1].y + 15);
+    ctx.save();
+    ctx.font = "12px system-ui, sans-serif";
+    ctx.textBaseline = "middle";
+    items.forEach((it) => {
+      ctx.fillStyle = it.color;
+      ctx.beginPath();
+      ctx.arc(chartArea.right + 10, it.y, 4, 0, 7);
+      ctx.fill();
+      ctx.fillStyle = cssv("--text-secondary");
+      ctx.fillText(it.label, chartArea.right + 19, it.y);
+    });
+    ctx.restore();
+  },
+};
+
+function baseOptions(extra = {}) {
+  const tick = cssv("--text-secondary"), grid = cssv("--grid");
+  return {
+    responsive: true, maintainAspectRatio: false, animation: false,
+    interaction: { mode: "index", intersect: false },
+    plugins: { legend: { labels: { color: tick, usePointStyle: true, boxWidth: 8, font: { size: 12 } } }, ...(extra.plugins || {}) },
+    scales: {
+      x: { ticks: { color: tick, maxRotation: 0, autoSkipPadding: 18 }, grid: { display: false }, border: { color: grid } },
+      y: { ticks: { color: tick }, grid: { color: grid }, border: { display: false }, ...(extra.y || {}) },
+    },
+  };
+}
+
+function lineDs(s, data, label) {
+  return { label: label || s.short, short: s.short, data, borderColor: cssv(s.v), backgroundColor: cssv(s.v),
+    borderWidth: 2, borderDash: s.dash, pointRadius: 0, pointHoverRadius: 4, tension: 0 };
+}
+
+function mk(id, cfg, plugins = []) {
+  const c = new Chart($(id), { ...cfg, plugins });
+  charts.push(c);
+  return c;
+}
+
+/* ---------- Rendering ---------- */
+function render(d) {
+  charts.forEach((c) => c.destroy());
+  charts = [];
+  DATA = d;
+  const sc = d.scenarios, ids = SCEN.filter((s) => sc[s.id]);
+  if (!d.range.from) {
+    $("#range-text").textContent = "Noch keine auswertbaren Daten";
+    $("#verdict").innerHTML = '<div class="empty">Noch keine Verbrauchs- und Preisdaten vorhanden. Siehe „Datenstand &amp; Jobs“ unten.</div>';
+    $("#cards").innerHTML = "";
+    return;
+  }
+  $("#range-text").textContent = `${dDE(d.range.from)} – ${dDE(d.range.to)} · ${nf(0).format(d.range.days_equiv)} Tage · ${nf(0).format(d.kpi.import_kwh)} kWh Netzbezug`;
+  if (!$("#from").value) $("#from").placeholder = d.range.from;
+
+  /* Fazit */
+  const dl = d.deltas, main = dl.switch || dl.asis;
+  const word = (x) => (x.eur < 0 ? '<span class="down">günstiger</span>' : '<span class="up">teurer</span>');
+  const line = (x, txt) => `${txt}: <b>${word(x)} um ${eur0(Math.abs(x.eur))}</b>${x.pct != null ? ` (${nf(1).format(Math.abs(x.pct))} %)` : ""}`;
+  let html = `<span class="big">Tibber wäre ${word(main)} gewesen: ${signed(main.eur, eur0)} (${signed(main.pct ?? 0, (v) => nf(1).format(v) + " %")})</span>`;
+  const what = [d.has_ev && "Auto-Laden in den günstigsten Nachtviertelstunden", d.has_dhw && "Warmwasser in der günstigsten Stunde"].filter(Boolean);
+  html += dl.switch
+    ? `Verglichen mit deinem Octopus-Tarif heute – bei Tibber mit ${what.join(" und ")}.`
+    : "Verglichen mit deinem Octopus-Tarif, bei gleichem Verbrauch.";
+  html += '<span class="more">';
+  if (dl.asis) html += line(dl.asis, "Ohne Verhaltensänderung") + " · ";
+  if (dl.fair) html += line(dl.fair, "Fairer Vergleich (beide optimiert)") + " · ";
+  html = html.replace(/ · $/, "") + "</span>";
+  $("#verdict").innerHTML = html;
+
+  /* Karten */
+  const base = sc.octopus.total_eur;
+  $("#cards").innerHTML = ids.map((s) => {
+    const x = sc[s.id], diff = x.total_eur - base;
+    const meta = s.id === "octopus" ? "Referenz" : `${signed(diff, eur0)} gegenüber Octopus (Ist)`;
+    return `<div class="card"><div class="name"><span class="chip ${s.dash.length ? "dash" : ""}" style="background-color:${cssv(s.v)};color:${cssv("--surface-1")}"></span>${x.label}</div>
+      <div class="val">${eur0(x.total_eur)}</div>
+      <div class="meta">Ø ${nf(1).format(x.avg_ct_per_kwh)} ct/kWh · ${meta}</div></div>`;
+  }).join("");
+
+  /* Kumuliert */
+  const fee = d.fee_per_day, cum = {};
+  ids.forEach((s) => {
+    let acc = 0;
+    cum[s.id] = d.daily.map((r) => (acc += r[s.id] + (s.id.startsWith("octopus") ? fee.octopus : fee.tibber) * r.days));
+  });
+  mk("#c-cum", { type: "line", data: { labels: d.daily.map((r) => dShort(r.key)), datasets: ids.map((s) => lineDs(s, cum[s.id])) },
+    options: { ...baseOptions({ y: { title: { display: true, text: "€ kumuliert", color: cssv("--text-secondary") } } }),
+      layout: { padding: { right: window.innerWidth < 620 ? 4 : 190 } },
+      plugins: { legend: { labels: { color: cssv("--text-secondary"), usePointStyle: true, boxWidth: 8 } },
+        tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${eur0(c.parsed.y)}` } } } } }, [endLabels]);
+
+  /* Preisprofil */
+  const p = d.profile;
+  const tb = SCEN[1], oc = SCEN[0];
+  mk("#c-profile", { type: "line", data: { labels: p.map((r) => r.t), datasets: [
+      { ...lineDs(oc, p.map((r) => r.octopus), "Octopus"), stepped: true },
+      lineDs(tb, p.map((r) => r.tibber_avg), "Tibber Ø"),
+      { label: "Tibber 10.–90. Perzentil", data: p.map((r) => r.tibber_p90), borderColor: cssv("--s2"), borderWidth: 1, borderDash: [2, 3], pointRadius: 0, fill: "+1", backgroundColor: cssv("--s2") + "26" },
+      { label: "Tibber P10", data: p.map((r) => r.tibber_p10), borderColor: cssv("--s2"), borderWidth: 1, borderDash: [2, 3], pointRadius: 0, fill: false },
+    ] },
+    options: { ...baseOptions({ y: { title: { display: true, text: "ct/kWh", color: cssv("--text-secondary") } } }),
+      scales: { ...baseOptions().scales, x: { ...baseOptions().scales.x, ticks: { color: cssv("--text-secondary"), maxRotation: 0, callback: (v, i) => (i % 8 === 0 ? p[i].t : "") } } },
+      plugins: { legend: { labels: { color: cssv("--text-secondary"), usePointStyle: true, boxWidth: 8, filter: (l) => l.text !== "Tibber P10" } },
+        tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${nf(1).format(c.parsed.y)} ct` } } } } });
+
+  mk("#c-load", { type: "bar", data: { labels: p.map((r) => r.t), datasets: [
+      { label: "Ø Netzbezug", data: p.map((r) => r.import_kwh_avg), backgroundColor: cssv("--s1"), borderRadius: 3, borderSkipped: "bottom", barPercentage: 0.9, categoryPercentage: 1 } ] },
+    options: { ...baseOptions({ y: { title: { display: true, text: "kWh", color: cssv("--text-secondary") } } }),
+      scales: { ...baseOptions().scales, y: { ...baseOptions().scales.y, title: { display: true, text: "kWh", color: cssv("--text-secondary") } },
+        x: { ...baseOptions().scales.x, ticks: { color: cssv("--text-secondary"), maxRotation: 0, callback: (v, i) => (i % 8 === 0 ? p[i].t : "") } } },
+      plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => `Ø ${nf(2).format(c.parsed.y)} kWh` } } } } });
+
+  /* Tagesdifferenz */
+  const a = d.optimized ? "tibber_ev" : "tibber";
+  const dd = d.daily.map((r) => r[a] - r.octopus + (fee.tibber - fee.octopus) * r.days);
+  $("#delta-hint").textContent = `${sc[a].label} minus Octopus (Ist) je Tag (inkl. Grundgebühr-Differenz).`;
+  mk("#c-delta", { type: "bar", data: { labels: d.daily.map((r) => dShort(r.key)), datasets: [
+      { label: "Differenz", data: dd, backgroundColor: dd.map((v) => (v < 0 ? cssv("--pole-a") : cssv("--pole-b"))), borderRadius: 3, borderSkipped: "start", barPercentage: 0.85, categoryPercentage: 1 } ] },
+    options: { ...baseOptions({ y: { title: { display: true, text: "€ pro Tag", color: cssv("--text-secondary") } } }),
+      plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => (c.parsed.y < 0 ? "Tibber günstiger um " : "Tibber teurer um ") + eur2(Math.abs(c.parsed.y)) } } } } });
+  $("#delta-legend").innerHTML =
+    `<span><i class="chip" style="background:${cssv("--pole-a")}"></i>▼ Tibber günstiger</span><span><i class="chip" style="background:${cssv("--pole-b")}"></i>▲ Tibber teurer</span>`;
+
+  /* Risiko */
+  const r = d.risk;
+  $("#risk").innerHTML = r.days ? [
+    ["Tage, an denen Tibber günstiger war", `${nf(0).format(r.share_days_tibber_cheaper * 100)} %`],
+    ["Bester Tag", `${dShort(r.best_day[0])}: ${signed(r.best_day[1], eur2)}`],
+    ["Schlechtester Tag", `${dShort(r.worst_day[0])}: ${signed(r.worst_day[1], eur2)}`],
+    ["Typische Streuung (10.–90. Perzentil)", `${signed(r.p10_eur, eur2)} … ${signed(r.p90_eur, eur2)}`],
+    [`Netzbezug über ${nf(1).format(r.octopus_max_ct)} ct (Octopus-Höchstpreis)`, `${nf(0).format(r.share_kwh_above_octopus_max * 100)} %`],
+    ["Höchster Tibber-Viertelstundenpreis", `${nf(1).format(r.max_tibber_ct)} ct`],
+  ].map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("") : "<dt>Zu wenige volle Tage</dt><dd></dd>";
+
+  /* Monate */
+  const m = d.monthly;
+  mk("#c-month", { type: "bar", data: { labels: m.map((r) => mDE(r.key)), datasets: ids.map((s) => ({
+      label: s.short, data: m.map((r) => r[s.id]), backgroundColor: cssv(s.v), borderRadius: 4, borderSkipped: "bottom" })) },
+    options: { ...baseOptions({ y: { title: { display: true, text: "€ pro Monat", color: cssv("--text-secondary") } } }),
+      plugins: { legend: { labels: { color: cssv("--text-secondary"), usePointStyle: true, boxWidth: 8 } }, tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${eur0(c.parsed.y)}` } } } } });
+  $("#t-month").innerHTML = `<thead><tr><th>Monat</th><th>kWh</th>${ids.map((s) => `<th>${s.short}</th>`).join("")}</tr></thead><tbody>` +
+    m.map((r) => `<tr><td>${mDE(r.key)}${r.days < 27 ? " (teilw.)" : ""}</td><td>${nf(0).format(r.import_kwh)}</td>${ids.map((s) => `<td>${eur0(r[s.id])}</td>`).join("")}</tr>`).join("") + "</tbody>";
+
+  /* Tabelle Tage */
+  $("#t-day").innerHTML = `<thead><tr><th>Tag</th><th>kWh</th>${ids.map((s) => `<th>${s.short}</th>`).join("")}<th>Differenz</th></tr></thead><tbody>` +
+    d.daily.slice().reverse().map((r, i) => `<tr><td>${dDE(r.key)}</td><td>${nf(1).format(r.import_kwh)}</td>${ids.map((s) => `<td>${eur2(r[s.id])}</td>`).join("")}<td>${signed(dd[dd.length - 1 - i], eur2)}</td></tr>`).join("") + "</tbody>";
+
+  /* Kennzahlen */
+  const k = d.kpi, cov = d.coverage;
+  const kp = [
+    ["Netzbezug", `${nf(0).format(k.import_kwh)} kWh`],
+    ["Einspeisung", `${nf(0).format(k.export_kwh)} kWh`],
+    ["Auto: Netz-Ladeenergie", d.has_ev ? `${nf(0).format(k.ev_grid_kwh)} kWh` : "kein Kanal „ev“"],
+    ["… davon verschoben", d.has_ev ? `${nf(0).format(k.ev_moved_kwh)} kWh` : "–"],
+    ["Tibber: Ersparnis durch Auto-Verschiebung", d.has_ev ? eur0(d.breakdown.ev_eur) : "–"],
+    ["Warmwasser: Netz-Energie", d.has_dhw ? `${nf(0).format(k.dhw_grid_kwh)} kWh` : "kein Kanal „dhw“"],
+    ["… davon verschoben", d.has_dhw ? `${nf(0).format(k.dhw_moved_kwh)} kWh` : "–"],
+    ["Tibber: Ersparnis durch Warmwasser-Verschiebung", d.has_dhw ? eur0(d.breakdown.dhw_eur) : "–"],
+    ["Warmwasser-Verlauf je Viertelstunde (" + d.dhw_profile.source + ")", d.has_dhw ? d.dhw_profile.shares.map((x) => nf(0).format(x * 100) + " %").join(" · ") : "–"],
+    ["Ø Börsenpreis (netto)", k.spot_avg_ct != null ? `${nf(1).format(k.spot_avg_ct)} ct/kWh` : "–"],
+    ["Ø Tibber-Preis (verbrauchsgewichtet)", `${nf(1).format(k.tibber_avg_ct_weighted)} ct/kWh`],
+    ["Ø Octopus-Preis (verbrauchsgewichtet)", `${nf(1).format(k.octopus_avg_ct_weighted)} ct/kWh`],
+    ["Tibber-Preise aus API / modelliert", `${nf(0).format(k.quarters_with_tibber_api)} / ${nf(0).format(k.quarters_modelled)} Viertelstunden`],
+    ["Verbrauchsdaten gemessen / aus Stundenwerten / Lücken", `${cov.res.q || 0} / ${cov.res.h || 0} / ${cov.res.gap || 0}`],
+    ["Viertelstunden ohne Preis (ausgeschlossen)", `${cov.missing_price_quarters}`],
+  ];
+  $("#kpi").innerHTML = kp.map(([a2, b]) => `<div><dt>${a2}</dt><dd>${b}</dd></div>`).join("");
+}
+
+/* ---------- Status ---------- */
+async function loadStatus() {
+  const s = await (await fetch("/api/status")).json();
+  const jobs = Object.entries(s.jobs || {});
+  const when = (t) => (t ? new Date(t * 1000).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" }) : "noch nie");
+  let h = s.warnings.length ? s.warnings.map((w) => `<div class="warn"><b>⚠</b><span>${w}</span></div>`).join("") : "<p>Keine Hinweise.</p>";
+  h += `<dl class="facts cols">
+    <div><dt>Netzbezug</dt><dd>${s.energy_grid_import.quarters} Viertelstunden · ${s.energy_grid_import.from || "–"} bis ${s.energy_grid_import.to || "–"}</dd></div>
+    <div><dt>Börsenpreise</dt><dd>${s.spot.quarters} · bis ${s.spot.to || "–"}</dd></div>
+    <div><dt>Tibber-API-Preise</dt><dd>${s.tibber_api.quarters} · bis ${s.tibber_api.to || "–"}</dd></div>
+    <div><dt>Tibber-Aufschlag (brutto)</dt><dd>${nf(2).format(s.calibration_used)} ct/kWh ${s.calibration ? `(kalibriert, n=${s.calibration.n})` : "(Standardwert)"}</dd></div>
+    ${s.channels.map((c) => `<div><dt>Kanal ${c.channel}</dt><dd>${c.quarters} · zuletzt ${c.last}</dd></div>`).join("")}
+  </dl>`;
+  h += `<table class="jobs"><thead><tr><th>Job</th><th>Zuletzt</th><th>Ergebnis</th><th></th></tr></thead><tbody>` +
+    jobs.map(([n, j]) => `<tr><td>${n}</td><td>${j ? when(j.at) : "noch nie"}</td><td class="${j && !j.ok ? "err" : ""}" style="white-space:normal;text-align:left">${j ? (j.ok ? "✓ " : "✗ ") + j.msg : ""}</td><td><button data-job="${n}">jetzt</button></td></tr>`).join("") + "</tbody></table>";
+  $("#status").innerHTML = h;
+  document.querySelectorAll("[data-job]").forEach((b) => (b.onclick = async () => {
+    b.disabled = true;
+    await fetch(`/api/jobs/${b.dataset.job}/run`, { method: "POST" });
+    setTimeout(() => { loadStatus(); load(); }, 4000);
+  }));
+}
+
+/* ---------- Laden / Steuerung ---------- */
+async function load() {
+  const q = new URLSearchParams();
+  if ($("#from").value) q.set("from", $("#from").value);
+  if ($("#to").value) q.set("to", $("#to").value);
+  try {
+    const r = await fetch("/api/compare?" + q);
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    render(await r.json());
+  } catch (e) {
+    $("#verdict").innerHTML = `<div class="empty err">Fehler beim Laden: ${e.message}</div>`;
+  }
+}
+const iso = (d) => d.toISOString().slice(0, 10);
+document.querySelectorAll("[data-preset]").forEach((b) => (b.onclick = () => {
+  const t = new Date(), p = b.dataset.preset;
+  if (p === "all") { $("#from").value = ""; $("#to").value = ""; }
+  if (p === "30") { $("#to").value = iso(t); $("#from").value = iso(new Date(t - 29 * 864e5)); }
+  if (p === "month") { $("#from").value = iso(new Date(t.getFullYear(), t.getMonth(), 2)).slice(0, 8) + "01"; $("#to").value = iso(t); }
+  load();
+}));
+$("#from").onchange = $("#to").onchange = load;
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => DATA && render(DATA));
+
+load();
+loadStatus();
+setInterval(() => { load(); }, 5 * 60 * 1000);

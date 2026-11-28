@@ -1,0 +1,73 @@
+# Kopiere diese Datei nach config/config.yaml und passe sie an.
+# Geheimnisse (Tokens) können alternativ als Umgebungsvariablen gesetzt werden:
+#   TIBBER_TOKEN, HA_TOKEN
+
+timezone: Europe/Berlin
+start_date: 2025-10-01        # ab hier Börsenpreise + HA-Statistik nachladen (ab 01.10.2025 echte 15-Minuten-Preise)
+
+octopus:
+  base_fee_eur_month: 0.0     # Grundgebühr Octopus (€/Monat) – bitte eintragen
+  feed_in_ct_kwh: 8.0         # Einspeisevergütung (ct/kWh) – bitte eintragen
+  # Brutto-Arbeitspreise je Zone (ct/kWh), lokale Zeit, muss 24 h lückenlos abdecken
+  zones:
+    - {from: "00:00", to: "02:00", ct: 28.1}   # ANNAHME – bitte prüfen!
+    - {from: "02:00", to: "06:00", ct: 21.1}
+    - {from: "06:00", to: "12:00", ct: 28.1}
+    - {from: "12:00", to: "16:00", ct: 21.1}
+    - {from: "16:00", to: "18:00", ct: 28.1}
+    - {from: "18:00", to: "21:00", ct: 33.1}
+    - {from: "21:00", to: "24:00", ct: 28.1}
+
+tibber:
+  token: ""                   # oder Umgebungsvariable TIBBER_TOKEN
+  home_id: null               # nur nötig, wenn mehrere Homes im Account
+  base_fee_eur_month: 0.0     # Tibber-Grundgebühr (€/Monat) – bitte eintragen
+  offset_ct_gross: 18.0       # nur Fallback; wird automatisch aus den echten Tibber-Preisen kalibriert
+  feed_in: same_as_octopus    # same_as_octopus | <Zahl in ct/kWh> | spot
+  feed_in_spot_fee_ct: 0.0    # nur bei feed_in: spot (Abzug in ct/kWh)
+
+ev:
+  shift_window: ["20:00", "07:00"]   # Zeitfenster, in dem das Auto laden darf
+  max_kw: 11.0                       # maximale Ladeleistung
+
+dhw:                                  # Warmwasser der Wärmepumpe (nur wirksam mit Kanal "dhw")
+  window: ["10:00", "16:00"]          # Fenster, in dem der Block liegen darf (warm + günstig)
+  duration_min: 60                    # Dauer der Warmwasser-Bereitung
+  profile: auto                       # Verbrauchsverlauf im Block: auto (aus Messdaten) | linear | Liste, z. B. [1, 2, 3, 4]
+
+home_assistant:
+  url: http://host.docker.internal:8123    # oder http://<raspi-ip>:8123
+  token: ""                                # Long-Lived Access Token (oder HA_TOKEN)
+
+evcc:
+  url: http://host.docker.internal:7070
+
+# Kumulative Energiezähler (kWh, steigend). Entitäten später einfach hier eintragen.
+# grid_import ist Pflicht; grid_export und ev sind optional (ohne ev entfallen die Auto-Szenarien).
+channels:
+  grid_import:
+    source: ha
+    entity: sensor.CHANGE_ME_netzbezug_kwh
+  grid_export:
+    source: ha
+    entity: sensor.CHANGE_ME_einspeisung_kwh
+  # Energie, die das Auto geladen hat (aus Netz+PV zusammen; die Netz-Anteile werden intern begrenzt):
+  ev:
+    source: ha
+    entity: sensor.CHANGE_ME_wallbox_energie_kwh
+  # Stromverbrauch der Wärmepumpe NUR für Warmwasser (kumulativ, kWh). Optional, aber nötig für die
+  # Warmwasser-Verschiebung. Falls es keinen Zähler gibt: in HA ein Riemann-Integral-Helferlein auf
+  # (WP-Leistung, wenn "Warmwasser aktiv") bauen und hier eintragen.
+  # dhw:
+  #   source: ha
+  #   entity: sensor.CHANGE_ME_wp_warmwasser_kwh
+  # Alternative: direkt aus evcc (Punkt-Pfad in /api/state):
+  # ev:
+  #   source: evcc
+  #   path: loadpoints.0.chargeTotalImport
+  # Optionales Beispiel mit Einheiten-/Faktor-Anpassung:
+  # grid_import:
+  #   source: ha
+  #   entity: sensor.zaehler_wh
+  #   unit: Wh              # überschreibt die Einheit aus HA
+  #   factor: 1.0

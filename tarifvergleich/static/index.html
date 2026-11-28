@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stromtarif-Vergleich: Octopus vs. Tibber</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="top">
+  <div>
+    <h1>Octopus vs. Tibber</h1>
+    <p class="sub" id="range-text">Lade Daten …</p>
+  </div>
+  <form class="controls" id="controls" onsubmit="return false">
+    <label>von <input type="date" id="from"></label>
+    <label>bis <input type="date" id="to"></label>
+    <button type="button" data-preset="all">Alles</button>
+    <button type="button" data-preset="30">30 Tage</button>
+    <button type="button" data-preset="month">Dieser Monat</button>
+  </form>
+</header>
+
+<main>
+  <section class="verdict" id="verdict" aria-live="polite"></section>
+
+  <section class="cards" id="cards"></section>
+
+  <section class="panel">
+    <h2>Kumulierte Kosten</h2>
+    <p class="hint">Inklusive anteiliger Grundgebühren (falls konfiguriert). Gestrichelt: optimiert (Auto-Laden und Warmwasser in die günstigsten Zeiten verschoben).</p>
+    <div class="chart tall"><canvas id="c-cum"></canvas></div>
+  </section>
+
+  <section class="grid2">
+    <div class="panel">
+      <h2>Preis im Tagesverlauf</h2>
+      <p class="hint">ct/kWh brutto. Tibber: Mittelwert und mittlere 80 % der Viertelstunden (10.–90. Perzentil).</p>
+      <div class="chart"><canvas id="c-profile"></canvas></div>
+      <h3>Ø Netzbezug je Viertelstunde</h3>
+      <div class="chart short"><canvas id="c-load"></canvas></div>
+    </div>
+    <div class="panel">
+      <h2>Tagesergebnis</h2>
+      <p class="hint" id="delta-hint">Tibber minus Octopus je Tag.</p>
+      <div class="chart"><canvas id="c-delta"></canvas></div>
+      <div class="legend" id="delta-legend"></div>
+      <h3>Risiko</h3>
+      <dl class="facts" id="risk"></dl>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>Monate</h2>
+    <div class="chart"><canvas id="c-month"></canvas></div>
+    <div class="tablewrap"><table id="t-month"></table></div>
+  </section>
+
+  <section class="panel">
+    <h2>Kennzahlen</h2>
+    <dl class="facts cols" id="kpi"></dl>
+  </section>
+
+  <section class="panel notes">
+    <h2>Was der Vergleich kann – und was nicht</h2>
+    <ul>
+      <li><strong>Octopus</strong> wird mit deinen festen Tageszonen gerechnet, <strong>Tibber</strong> mit echten Viertelstundenpreisen (aus der Tibber-API, davor aus den Börsenpreisen nachgerechnet und kalibriert).</li>
+      <li>Das Auto wird nur mit der <em>Netz</em>-Ladeenergie im Nachtfenster verschoben (PV-Ladung bleibt, wo sie ist), begrenzt durch die maximale Ladeleistung. Warmwasser (Kanal „dhw“) wird als zusammenhängender Block in die günstigste Stunde des konfigurierten Tagesfensters gelegt.</li>
+      <li><strong>Nicht enthalten:</strong> Batterie-Arbitrage, Haushaltsgeräte, Heizbetrieb der Wärmepumpe, Netzentgelt-Modul 3, Wirkungsgrad-Unterschiede (COP) je nach Uhrzeit. Sie würden Tibber tendenziell besser stellen – die Größenordnung ist damit eher konservativ.</li>
+      <li>Verbrauchswerte aus der Vergangenheit (Quelle „h“) stammen aus der stündlichen HA-Statistik und sind gleichmäßig auf Viertelstunden verteilt.</li>
+      <li>Ein Winter ist eine Stichprobe: Preisspitzen und Windflauten schwanken von Jahr zu Jahr.</li>
+    </ul>
+  </section>
+
+  <details class="panel" id="status-box">
+    <summary>Datenstand &amp; Jobs</summary>
+    <div id="status"></div>
+  </details>
+
+  <details class="panel">
+    <summary>Tabelle: Tage</summary>
+    <div class="tablewrap tall-table"><table id="t-day"></table></div>
+  </details>
+</main>
+
+<script src="/static/chart.umd.min.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>
