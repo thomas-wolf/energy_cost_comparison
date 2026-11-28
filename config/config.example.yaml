@@ -62,16 +62,19 @@ channels:
   #   {source: ha, entity: sensor.evcc_grid_power, kind: power, direction: positive}
   # grid_export:
   #   {source: ha, entity: sensor.evcc_grid_power, kind: power, direction: negative}
-  # Auto: Energie der Ladesessions (setzt bei jeder Session zurück)
+  # Auto: kumulierter Gesamtzähler der Wallbox aus evcc
   ev:
     source: ha
-    entity: sensor.evcc_garage_session_energy
-    kind: session
-  # Besser (kein Verlust am Session-Ende), falls vorhanden: kumulierter Gesamtzähler aus evcc
-  # ev:
-  #   source: evcc
-  #   path: loadpoints.0.chargeTotalImport
-  # Strom der Wärmepumpe nur für Warmwasser (kumulativ kWh) – bitte Einheit/Verhalten in HA prüfen
+    entity: sensor.evcc_garage_charge_total_import
+  # Warmwasser der Wärmepumpe: Tageszähler, der um Mitternacht auf 0 zurückspringt
   dhw:
     source: ha
     entity: sensor.verbrauch_wp_ww
+    kind: daily
+  # Heizstab: zählt nur zum Warmwasser, solange die WP "Hot Water" meldet (Abtastung alle 30 s).
+  # Bitte prüfen: ist der Sensor ein kumulativer kWh-Zähler?
+  dhw_heater:
+    source: ha
+    entity: sensor.boiler_metereheat
+    kind: gated
+    gate: {entity: sensor.boiler_hpactivity, equals: "Hot Water"}

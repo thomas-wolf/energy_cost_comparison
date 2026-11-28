@@ -167,6 +167,30 @@ def test_session_counter_reset_counts_new_session():
     assert got == [2.0, 1.5], got
 
 
+def test_gated_counter_counts_only_while_gate_on():
+    cfg, db, _ = mkenv()
+    cfg["channels"] = {"dhw_heater": {"source": "ha", "entity": "h", "kind": "gated",
+                                      "gate": {"entity": "g", "equals": "Hot Water"}}}
+    meters._power.clear()
+    state = {"cnt": 100.0, "gate": False}
+    o1, o2 = meters.read_channel, meters._gate_on
+    meters.read_channel = lambda c, s, cache: state["cnt"]
+    meters._gate_on = lambda c, g: state["gate"]
+    try:
+        t0 = 1_800_000_000 - 1_800_000_000 % 900
+        for step in range(0, 61):               # 30 min, Abtastung alle 30 s
+            state["cnt"] += 0.01                # Heizstab läuft durchgehend
+            state["gate"] = 10 <= step < 40     # Warmwasser nur von Schritt 10 bis 40
+            meters.sample_power(cfg, db, now=t0 + step * 30)
+            if step in (30, 60):
+                meters.collect(cfg, db, now=t0 + step * 30 + 1)
+    finally:
+        meters.read_channel, meters._gate_on = o1, o2
+    with db.conn() as c:
+        rows = [(r["ts"] - t0, r["kwh"]) for r in c.execute("SELECT * FROM energy")]
+    assert len(rows) == 1 and abs(rows[0][1] - 0.01 * 10) < 0.012, rows   # Gate bis Schritt 40: ~10 Schritte in Viertelstunde 2
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

@@ -123,12 +123,12 @@ def _pct(vals, p):
 
 def compute(cfg, db, tariffs, d_from=None, d_to=None):
     tz = tariffs.tz
-    ch = {"imp": "grid_import", "exp": "grid_export", "ev": "ev", "dhw": "dhw"}
+    ch = {"imp": "grid_import", "exp": "grid_export", "ev": "ev", "dhw": "dhw", "dhwh": "dhw_heater"}
     ts0 = int(datetime.combine(d_from, dtime.min, tz).timestamp()) if d_from else 0
     ts1 = int(datetime.combine(d_to + timedelta(days=1), dtime.min, tz).timestamp()) if d_to else 2 ** 40
 
     with db.conn() as c:
-        rows = c.execute("SELECT ts, channel, kwh, res FROM energy WHERE ts>=? AND ts<? AND channel IN (?,?,?,?)",
+        rows = c.execute("SELECT ts, channel, kwh, res FROM energy WHERE ts>=? AND ts<? AND channel IN (?,?,?,?,?)",
                          (ts0, ts1, *ch.values())).fetchall()
         spot = {r["ts"]: r["eur_mwh"] for r in c.execute("SELECT ts, eur_mwh FROM spot WHERE ts>=? AND ts<?", (ts0, ts1))}
         api = {r["ts"]: r["total_ct"] for r in c.execute("SELECT ts, total_ct FROM tibber WHERE ts>=? AND ts<?", (ts0, ts1))}
@@ -140,6 +140,9 @@ def compute(cfg, db, tariffs, d_from=None, d_to=None):
         data[r["ts"]][k] = r["kwh"]
         if k == "imp":
             res_count[r["res"]] += 1
+    for d in data.values():  # Warmwasser = WP-Anteil + Heizstab-Anteil (nur während Warmwasserbetrieb)
+        if "dhwh" in d:
+            d["dhw"] = d.get("dhw", 0.0) + d["dhwh"]
     has_ev = any("ev" in d for d in data.values())
     has_dhw = any("dhw" in d for d in data.values())
 

@@ -2,7 +2,8 @@
 
 Kanal-Arten (`kind` je Kanal, Standard `counter`):
   counter  kumulativer Energiezähler (kWh/Wh/MWh, steigend)
-  session  Zähler, der bei jeder Ladesession auf 0 zurückspringt (z. B. evcc session_energy)
+  session  Zähler, der regelmäßig auf 0 zurückspringt (Ladesession, Tageszähler; Alias: daily)
+  gated    Zähler, dessen Zuwachs nur zählt, solange ein Bedingungs-Sensor erfüllt ist (gate: {entity, equals})
   power    Momentanleistung (W/kW): wird alle ~30 s abgetastet und zu kWh integriert;
            `direction: positive|negative` trennt Bezug und Einspeisung eines vorzeichenbehafteten Sensors
 """
@@ -95,20 +96,37 @@ def _direction(kw, spec):
     return kw
 
 
-# ---------------------------------------------------------------- Leistung -> Energie (Abtastung)
+# ---------------------------------------------------------------- Abtastung (power / gated)
+SAMPLED = ("power", "gated")
+
+
+def _gate_on(cfg, gate):
+    """Bedingungs-Sensor (z. B. boiler_hpactivity == "Hot Water"); Vergleich ohne Groß-/Kleinschreibung."""
+    url = f"{cfg['home_assistant']['url'].rstrip('/')}/api/states/{gate['entity']}"
+    st = str(http_json(url, headers=_ha_headers(cfg), timeout=15).get("state", "")).strip().lower()
+    want = gate["equals"] if isinstance(gate["equals"], list) else [gate["equals"]]
+    return st in [str(w).strip().lower() for w in want]
+
+
 def sample_power(cfg, db, now=None):
-    """Alle ~30 s aufrufen: liest Leistungskanäle und integriert (Trapez) zu kWh."""
-    chans = {n: s for n, s in (cfg.get("channels") or {}).items() if s.get("kind") == "power"}
+    """Alle ~30 s aufrufen. power: Leistung (Trapez) zu kWh integrieren.
+    gated: Zähler-Zuwachs nur zählen, solange die Bedingung (gate) erfüllt ist."""
+    chans = {n: s for n, s in (cfg.get("channels") or {}).items() if s.get("kind") in SAMPLED}
     if not chans:
-        return "keine Leistungs-Kanäle"
+        return "keine abzutastenden Kanäle"
     now = time.time() if now is None else now
     raw, cache, ok, errs = {}, {}, 0, []
     for name, spec in chans.items():
         try:
-            key = (spec.get("source", "ha"), spec.get("entity") or spec.get("path"), spec.get("unit"))
-            if key not in raw:
-                raw[key] = _read_power_kw(cfg, spec, cache)
-            kw = _direction(raw[key] * float(spec.get("factor", 1.0)), spec)
+            if spec["kind"] == "power":
+                key = (spec.get("source", "ha"), spec.get("entity") or spec.get("path"), spec.get("unit"))
+                if key not in raw:
+                    raw[key] = _read_power_kw(cfg, spec, cache)
+                val = _direction(raw[key] * float(spec.get("factor", 1.0)), spec)
+                gate = None
+            else:
+                val = read_channel(cfg, spec, cache)  # kumulierte kWh
+                gate = _gate_on(cfg, spec["gate"])
         except Exception as e:
             errs.append(f"{name}: {e}")
             continue
@@ -118,14 +136,19 @@ def sample_power(cfg, db, now=None):
                 with db.conn() as c:
                     r = c.execute("SELECT value FROM reading WHERE channel=?", (name,)).fetchone()
                 st = _power[name] = {"cum": r["value"] if r else 0.0, "last": None, "hist": deque(maxlen=16)}
-            if st["last"] and 0 < now - st["last"][0] <= 120:  # keine Integration über Ausfälle hinweg
-                st["cum"] += (st["last"][1] + kw) / 2.0 * (now - st["last"][0]) / 3600.0
-            st["last"] = (now, kw)
+            last = st["last"]
+            if last and 0 < now - last[0] <= 120:  # keine Integration über Ausfälle hinweg
+                if gate is None:
+                    st["cum"] += (last[1] + val) / 2.0 * (now - last[0]) / 3600.0
+                elif gate or last[2]:
+                    d = val - last[1]
+                    st["cum"] += d if d >= 0 else val  # Zähler-Reset (z. B. Mitternacht): Neustart bei 0
+            st["last"] = (now, val, gate)
             st["hist"].append((now, st["cum"]))
         ok += 1
     if ok == 0:
         raise RuntimeError("; ".join(errs))
-    return f"{ok}/{len(chans)} Leistungskanäle abgetastet" + (" – " + "; ".join(errs) if errs else "")
+    return f"{ok}/{len(chans)} Kanäle abgetastet" + (" – " + "; ".join(errs) if errs else "")
 
 
 def _power_cum_at(name, t):
@@ -152,7 +175,7 @@ def collect(cfg, db, now=None):
     for name, spec in channels.items():
         kind = spec.get("kind", "counter")
         try:
-            if kind == "power":
+            if kind in SAMPLED:
                 v = _power_cum_at(name, boundary)
                 if v is None:
                     raise RuntimeError("keine Abtastwerte um die Viertelstunde (Job 'power' läuft?)")
@@ -165,12 +188,12 @@ def collect(cfg, db, now=None):
             prev = c.execute("SELECT ts, value FROM reading WHERE channel=?", (name,)).fetchone()
             if prev:
                 gap = (boundary - prev["ts"]) // Q
-                if kind == "power" and gap != 1:
+                if kind in SAMPLED and gap != 1:
                     pass  # Lücken bei Abtastung nicht raten: fehlt dann, Backfill kann stündlich auffüllen
                 elif gap >= 1:
                     if v >= prev["value"] - 1e-9:
                         delta = v - prev["value"]
-                    elif kind == "session":
+                    elif kind in ("session", "daily"):
                         delta = v  # neue Session hat bei 0 begonnen
                     else:
                         delta = None
@@ -197,7 +220,8 @@ def backfill_ha(cfg, db):
     Bezug/Einspeisung dabei saldiert, daher nur eine Näherung). Überschreibt nie vorhandene Werte."""
     from websockets.sync.client import connect  # lazy: nur hier gebraucht
 
-    ha = {n: s for n, s in (cfg.get("channels") or {}).items() if s.get("source", "ha") == "ha"}
+    ha = {n: s for n, s in (cfg.get("channels") or {}).items()
+          if s.get("source", "ha") == "ha" and s.get("kind") != "gated"}  # gated: keine Historie der Bedingung
     if not ha:
         return "keine HA-Kanäle"
     tz = ZoneInfo(cfg["timezone"])
