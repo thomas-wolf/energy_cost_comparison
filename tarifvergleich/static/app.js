@@ -233,7 +233,11 @@ async function load() {
   if ($("#to").value) q.set("to", $("#to").value);
   try {
     const r = await fetch("/api/compare?" + q);
-    if (!r.ok) throw new Error("HTTP " + r.status);
+    if (!r.ok) {
+      let m = "HTTP " + r.status;
+      try { m += ": " + (await r.json()).error; } catch (_) {}
+      throw new Error(m);
+    }
     render(await r.json());
   } catch (e) {
     $("#verdict").innerHTML = `<div class="empty err">Fehler beim Laden: ${e.message}</div>`;

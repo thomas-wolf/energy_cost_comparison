@@ -20,6 +20,11 @@ def create_app(cfg, db, tariffs, runner=None):
     app = Flask(__name__, static_folder=STATIC, static_url_path="/static")
     app.json.sort_keys = False
 
+    @app.errorhandler(Exception)
+    def on_error(e):
+        app.logger.exception("Fehler in %s", request.path)
+        return jsonify({"error": f"{type(e).__name__}: {e}"}), 500
+
     @app.get("/")
     def index():
         return send_from_directory(STATIC, "index.html")

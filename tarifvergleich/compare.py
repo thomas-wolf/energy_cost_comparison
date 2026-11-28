@@ -23,6 +23,8 @@ SCEN_LABELS = {
 
 
 def _mins(s):
+    if isinstance(s, int):  # YAML 1.1 liest unquotiertes 20:00 als Sexagesimalzahl = Minuten (1200)
+        return s
     h, m = str(s).split(":")
     return int(h) * 60 + int(m)
 
