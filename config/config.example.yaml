@@ -84,19 +84,19 @@ channels:
     entity: sensor.verbrauch_wp_ww
     kind: daily
   # Solarerzeugung (optional, für die Solarumlage). Entweder Leistung (W) ...
-  # pv_production:
-  #   source: ha
-  #   entity: sensor.evcc_pv_power
-  #   kind: power
-  #   direction: positive
+  pv_production:
+    source: ha
+    entity: sensor.evcc_pv_power
+    kind: power
+    direction: positive
   # ... oder, genauer und mit Rückwärts-Backfill, ein kumulativer Erzeugungszähler (kWh), z. B. vom Wechselrichter:
   # pv_production: {source: ha, entity: sensor.solaredge_i1_ac_energy_kwh}
   # Heizung der Wärmepumpe (optional, für die Aufteilung "Kosten nach Verbraucher"); Tageszähler wie dhw.
   # Heizstab im Heizbetrieb (optional): heat_heater, gated wie dhw_heater mit dem passenden Wert des hpactivity-Sensors.
-  # heating:
-  #   source: ha
-  #   entity: sensor.verbrauch_wp_heizung
-  #   kind: daily
+  heating:
+    source: ha
+    entity: sensor.verbrauch_wp_heizung
+    kind: daily                       # setzt sich täglich zurück (wie verbrauch_wp_ww); bei durchlaufendem Zähler kind weglassen
   # Heizstab: zählt nur zum Warmwasser, solange die WP "Hot Water" meldet (Abtastung alle 30 s).
   # Bitte prüfen: ist der Sensor ein kumulativer kWh-Zähler?
   dhw_heater:
