@@ -25,7 +25,7 @@ tibber:
   # Aufschlag auf den Börsenpreis (brutto, ct/kWh): Netzentgelte + Abgaben + Tibber-Aufschlag. Wird automatisch
   # aus echten Tibber-Preisen kalibriert; ohne Tibber-Vertrag (keine API-Preise) gilt dieser Wert. Richtwert ~19 ct,
   # genauer aus deiner Octopus-Rechnung (Netzentgelt + Konzessionsabgabe + Umlagen + Stromsteuer, brutto) + 2,15 ct x 1,19.
-  offset_ct_gross: 19.0
+  offset_ct_gross: 15.3
   feed_in: same_as_octopus    # same_as_octopus | <Zahl in ct/kWh> | spot
   feed_in_spot_fee_ct: 0.0    # nur bei feed_in: spot (Abzug in ct/kWh)
 

@@ -36,6 +36,8 @@ Zum Ausprobieren ohne echte Daten: `python -m tarifvergleich.demo /tmp/demo.db` 
 
 Kalibrierung: Tibber-Preis ≈ (1 + MwSt) × Börsenpreis + Aufschlag. Der Aufschlag (Netzentgelte, Abgaben, Marge) wird als Median aus den echten Tibber-Preisen bestimmt, sobald welche vorliegen. Der Wert steht unter „Datenstand & Jobs".
 
+Ohne Tibber-Vertrag liefert die API keine Preise. Dann gilt `tibber.offset_ct_gross` aus der Config (Stichproben vom 28.11.2026 ergaben 15,3 ct brutto). Nachprüfen mit Preisen von der Tibber-Webseite/-App: `docker compose exec tarifvergleich python -m tarifvergleich.calib 2026-11-28 16:00=39.42 17:30=42.90`. Netzentgelte und Abgaben ändern sich meist zum Jahreswechsel – dann neu prüfen.
+
 ## Szenarien
 
 - **Octopus (Ist)** und **Tibber (gleicher Verbrauch)**: konservativ, ohne Verhaltensänderung.

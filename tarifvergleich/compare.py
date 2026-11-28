@@ -460,8 +460,8 @@ def status(cfg, db, tariffs, runner_jobs=()):
     if sp["n"] == 0:
         warns.append("Noch keine Börsenpreise – der Preis-Job läuft beim Start und danach alle 3 Stunden.")
     if not cal:
-        warns.append(f"Tibber-Aufschlag noch nicht kalibriert (Standardwert {cfg['tibber']['offset_ct_gross']} ct/kWh). "
-                     "Die Kalibrierung geschieht automatisch, sobald Tibber-Preise und Börsenpreise vorliegen.")
+        warns.append(f"Tibber-Aufschlag aus der Konfiguration: {cfg['tibber']['offset_ct_gross']} ct/kWh brutto (keine API-Preise zum Kalibrieren). "
+                     "Stichproben prüfen: python -m tarifvergleich.calib 2026-11-28 16:00=39.42 17:30=42.90")
     if cfg["octopus"]["base_fee_eur_month"] == 0 and cfg["tibber"]["base_fee_eur_month"] == 0:
         warns.append("Grundgebühren sind beide 0 – Vergleich enthält nur Arbeitspreise.")
     for n, j in jobs.items():

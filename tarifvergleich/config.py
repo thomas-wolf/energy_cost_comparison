@@ -29,7 +29,7 @@ DEFAULTS = {
         "base_fee_eur_month": 0.0,
         # Fallback für (Netzentgelte + Abgaben + Aufschlag, brutto, ct/kWh), solange noch
         # keine Tibber-Preise zur Kalibrierung vorliegen. Wird automatisch überschrieben.
-        "offset_ct_gross": 19.0,
+        "offset_ct_gross": 15.3,
         # Einspeisevergütung bei Tibber: "same_as_octopus" | Zahl (ct/kWh) | "spot"
         "feed_in": "same_as_octopus",
         "feed_in_spot_fee_ct": 0.0,
