@@ -58,7 +58,8 @@ def generate(db, cfg, days=70, seed=7):
         imp, exp = max(load - pv, 0), max(pv - load, 0)
         res = "q" if ts > int(time.time()) - 40 * 86400 else "h"
         if ts <= int(time.time()):
-            energy += [(ts, "grid_import", imp, res), (ts, "grid_export", exp, res), (ts, "ev", ev_here, res), (ts, "dhw", dhw_here, res)]
+            energy += [(ts, "grid_import", imp, res), (ts, "grid_export", exp, res), (ts, "ev", ev_here, res), (ts, "dhw", dhw_here, res),
+                       (ts, "pv_production", pv, res), (ts, "heating", wp, res)]
         ts += Q
     with db.conn() as c:
         c.executemany("INSERT OR REPLACE INTO spot(ts, eur_mwh) VALUES(?,?)", spot)
@@ -76,5 +77,5 @@ if __name__ == "__main__":
     days = int(sys.argv[2]) if len(sys.argv) > 2 else 70
     cfg = config.load("/nonexistent")
     cfg["db_path"] = path
-    cfg["channels"] = {"grid_import": {}, "grid_export": {}, "ev": {}, "dhw": {}}
+    cfg["channels"] = {"grid_import": {}, "grid_export": {}, "ev": {}, "dhw": {}, "pv_production": {}, "heating": {}}
     print("Kalibrierung:", generate(Db(path), cfg, days))

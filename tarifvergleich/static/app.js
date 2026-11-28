@@ -185,8 +185,11 @@ function render(d) {
   const cs = d.consumers || [];
   const sum = (f) => cs.reduce((a2, c) => a2 + c[f], 0);
   $("#t-cons").innerHTML = `<thead><tr><th>Verbraucher</th><th>kWh</th><th>Octopus</th><th>Tibber</th><th>Differenz</th><th>Ø Octopus</th><th>Ø Tibber</th></tr></thead><tbody>` +
-    cs.map((c) => `<tr><td>${c.label}</td><td>${c.id === "exp" ? "−" : ""}${nf(0).format(c.kwh)}</td><td>${eur0(c.octopus_eur)}</td><td>${eur0(c.tibber_eur)}</td><td>${signed(c.diff_eur, eur0)}</td><td>${c.octopus_ct != null ? nf(1).format(c.octopus_ct) + " ct" : "–"}</td><td>${c.tibber_ct != null ? nf(1).format(c.tibber_ct) + " ct" : "–"}</td></tr>`).join("") +
+    cs.map((c) => `<tr><td>${c.label}</td><td>${c.id === "exp" && c.kwh > 0.5 ? "−" : ""}${nf(0).format(c.kwh)}</td><td>${eur0(c.octopus_eur)}</td><td>${eur0(c.tibber_eur)}</td><td>${signed(c.diff_eur, eur0)}</td><td>${c.octopus_ct != null ? nf(1).format(c.octopus_ct) + " ct" : "–"}</td><td>${c.tibber_ct != null ? nf(1).format(c.tibber_ct) + " ct" : "–"}</td></tr>`).join("") +
     `<tr><td><b>Summe (ohne Grundgebühr)</b></td><td></td><td><b>${eur0(sum("octopus_eur"))}</b></td><td><b>${eur0(sum("tibber_eur"))}</b></td><td><b>${signed(sum("diff_eur"), eur0)}</b></td><td></td><td></td></tr></tbody>`;
+
+  /* Solarumlage */
+  renderSolar(d);
 
   /* Kennzahlen */
   const k = d.kpi, cov = d.coverage;
@@ -210,6 +213,37 @@ function render(d) {
     ["Viertelstunden ohne Preis (ausgeschlossen)", `${cov.missing_price_quarters}`],
   ];
   $("#kpi").innerHTML = kp.map(([a2, b]) => `<div><dt>${a2}</dt><dd>${b}</dd></div>`).join("");
+}
+
+/* ---------- Solarumlage ---------- */
+function renderSolar(d) {
+  const panel = $("#solar-panel");
+  panel.hidden = !d.has_pv;
+  if (!d.has_pv) return;
+  const sel = $("#solar-month"), keep = sel.value || "_all";
+  sel.innerHTML = `<option value="_all">Gesamter Zeitraum</option>` +
+    d.solar.months.slice().reverse().map((m) => `<option value="${m.key}">${mDE(m.key)}${m.days < 27 ? " (teilw.)" : ""}</option>`).join("");
+  sel.value = [...sel.options].some((o) => o.value === keep) ? keep : "_all";
+  const draw = () => {
+    const m = sel.value === "_all" ? d.solar.total : d.solar.months.find((x) => x.key === sel.value);
+    const withVal = $("#solar-value").checked;
+    const pct = (v) => (v == null ? "–" : nf(0).format(v * 100) + " %");
+    $("#solar-kpi").innerHTML = [
+      ["Autarkiegrad", `<b>${pct(m.autarky)}</b>`],
+      ["Verbrauch gesamt", `${nf(0).format(m.consumption_kwh)} kWh`],
+      ["Solarstrom erzeugt", `${nf(0).format(m.pv_kwh)} kWh`],
+      ["… davon im Haus genutzt", `${nf(0).format(m.self_kwh)} kWh (${pct(m.self_share_of_pv)})`],
+      ["Einspeisung", `${nf(0).format(m.export_kwh)} kWh`],
+      ["Netzbezug", `${nf(0).format(m.import_kwh)} kWh`],
+      ["Ø Netzpreis Octopus / Tibber", `${nf(1).format(m.price_octopus_ct)} / ${nf(1).format(m.price_tibber_ct)} ct`],
+    ].map(([a2, b]) => `<div><dt>${a2}</dt><dd>${b}</dd></div>`).join("");
+    const cost = (c, t) => c[`cost_${t}_eur`] + (withVal ? c[`solar_value_${t}_eur`] : 0);
+    $("#t-solar").innerHTML = `<thead><tr><th>Kategorie</th><th>Verbrauch</th><th>Solaranteil</th><th>Netzanteil</th><th>Kosten Octopus</th><th>Kosten Tibber</th><th>€ je kWh (Octopus / Tibber)</th></tr></thead><tbody>` +
+      m.cats.map((c) => `<tr${c.id === "all" ? ' class="total"' : ""}><td>${c.id === "all" ? "<b>Gesamt</b>" : c.label}</td><td>${nf(0).format(c.kwh)} kWh</td><td>${nf(0).format(c.solar_kwh)} kWh</td><td>${nf(0).format(c.grid_kwh)} kWh</td><td>${eur2(cost(c, "octopus"))}</td><td>${eur2(cost(c, "tibber"))}</td><td>${c.kwh > 0 ? `${nf(3).format(cost(c, "octopus") / c.kwh)} / ${nf(3).format(cost(c, "tibber") / c.kwh)}` : "–"}</td></tr>`).join("") + "</tbody>";
+  };
+  sel.onchange = draw;
+  $("#solar-value").onchange = draw;
+  draw();
 }
 
 /* ---------- Status ---------- */

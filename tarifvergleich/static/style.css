@@ -97,3 +97,8 @@ summary { cursor: pointer; font-weight: 600; }
 .jobs { margin-top: 12px; }
 .err { color: var(--bad-text); }
 .empty { padding: 28px; text-align: center; color: var(--text-secondary); }
+
+[hidden] { display: none !important; }
+tr.total td { border-top: 2px solid var(--border, currentColor); }
+.controls { margin-bottom: 10px; }
+.controls select { margin-left: 4px; }

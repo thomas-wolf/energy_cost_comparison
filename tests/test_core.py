@@ -238,6 +238,24 @@ def test_consumer_split_sums_to_total():
     assert abs(sum(c["octopus_eur"] for c in d["consumers"]) - d["scenarios"]["octopus"]["energy_eur"]) < 1e-6
 
 
+def test_solar_umlage_autarky_times_consumption():
+    cfg, db, t = mkenv()
+    base = int(time.mktime((2025, 12, 1, 0, 0, 0, 0, 0, 0)))
+    with db.conn() as c:
+        for i in range(96):
+            ts = base + i * 900
+            for ch, v in (("grid_import", 0.3), ("grid_export", 0.1), ("pv_production", 0.2), ("ev", 0.1)):
+                c.execute("INSERT INTO energy(ts,channel,kwh,res) VALUES (?,?,?,'q')", (ts, ch, v))
+            c.execute("INSERT INTO spot(ts, eur_mwh) VALUES (?,?)", (ts, 80.0))
+    d = compare.compute(cfg, db, t)
+    tot = d["solar"]["total"]
+    # Eigenverbrauch 0,1/Viertelstunde, Netzbezug 0,3 -> Verbrauch 0,4, Autarkie 25 %
+    assert abs(tot["autarky"] - 0.25) < 1e-9 and abs(tot["consumption_kwh"] - 38.4) < 1e-6
+    cats = {c["id"]: c for c in tot["cats"]}
+    assert abs(cats["ev"]["solar_kwh"] - 9.6 * 0.25) < 1e-6 and abs(cats["ev"]["kwh"] - 9.6) < 1e-6
+    assert abs(sum(cats[k]["kwh"] for k in ("ev", "rest")) - cats["all"]["kwh"]) < 1e-6
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):
