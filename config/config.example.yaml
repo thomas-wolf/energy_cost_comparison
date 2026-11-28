@@ -22,7 +22,10 @@ tibber:
   token: ""                   # oder Umgebungsvariable TIBBER_TOKEN
   home_id: null               # nur nötig, wenn mehrere Homes im Account
   base_fee_eur_month: 0.0     # Tibber-Grundgebühr (€/Monat) – bitte eintragen
-  offset_ct_gross: 18.0       # nur Fallback; wird automatisch aus den echten Tibber-Preisen kalibriert
+  # Aufschlag auf den Börsenpreis (brutto, ct/kWh): Netzentgelte + Abgaben + Tibber-Aufschlag. Wird automatisch
+  # aus echten Tibber-Preisen kalibriert; ohne Tibber-Vertrag (keine API-Preise) gilt dieser Wert. Richtwert ~19 ct,
+  # genauer aus deiner Octopus-Rechnung (Netzentgelt + Konzessionsabgabe + Umlagen + Stromsteuer, brutto) + 2,15 ct x 1,19.
+  offset_ct_gross: 19.0
   feed_in: same_as_octopus    # same_as_octopus | <Zahl in ct/kWh> | spot
   feed_in_spot_fee_ct: 0.0    # nur bei feed_in: spot (Abzug in ct/kWh)
 

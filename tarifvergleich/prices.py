@@ -108,7 +108,9 @@ def sync_tibber(cfg, db, tariffs=None):
             home = h
             break
     if not home:
-        raise RuntimeError("Kein Tibber-Home mit aktivem Vertrag gefunden (home_id prüfen)")
+        # Ohne Tibber-Vertrag liefert die API keine Preise: Tibber-Preise werden dann aus den Börsenpreisen
+        # plus tibber.offset_ct_gross modelliert. Das ist kein Fehler, nur eine Einschränkung.
+        return "Kein Tibber-Home mit aktivem Vertrag (home_id prüfen) – Tibber-Preise werden modelliert"
     info = home["currentSubscription"]["priceInfo"]
     rows = []
     for e in (info.get("today") or []) + (info.get("tomorrow") or []):
