@@ -38,6 +38,15 @@ dhw:                                  # Warmwasser der Wärmepumpe (nur wirksam 
   duration_min: 60                    # Dauer der Warmwasser-Bereitung
   profile: auto                       # Verbrauchsverlauf im Block: auto (aus Messdaten) | linear | Liste, z. B. [1, 2, 3, 4]
 
+battery:                              # Batterie-Arbitrage in den optimierten Szenarien (Tibber UND Octopus)
+  enabled: true
+  capacity_kwh: 12.0
+  usable_share: 0.9                   # nutzbarer Anteil der Kapazität
+  max_kw: 5.0                         # max. Lade-/Entladeleistung (Wechselrichter-Limit)
+  round_trip_eff: 0.90                # Wirkungsgrad Laden + Entladen zusammen
+  wear_ct_per_kwh: 3.0                # Verschleißkosten je entladener kWh
+  pv_reduces_capacity: true           # Tage mit PV-Überschuss: Batterie ist ohnehin voll -> weniger Netzladung
+
 home_assistant:
   url: http://host.docker.internal:8123    # oder http://<raspi-ip>:8123
   token: ""                                # Long-Lived Access Token (oder HA_TOKEN)
@@ -74,6 +83,12 @@ channels:
     source: ha
     entity: sensor.verbrauch_wp_ww
     kind: daily
+  # Heizung der Wärmepumpe (optional, für die Aufteilung "Kosten nach Verbraucher"); Tageszähler wie dhw.
+  # Heizstab im Heizbetrieb (optional): heat_heater, gated wie dhw_heater mit dem passenden Wert des hpactivity-Sensors.
+  # heating:
+  #   source: ha
+  #   entity: sensor.verbrauch_wp_heizung
+  #   kind: daily
   # Heizstab: zählt nur zum Warmwasser, solange die WP "Hot Water" meldet (Abtastung alle 30 s).
   # Bitte prüfen: ist der Sensor ein kumulativer kWh-Zähler?
   dhw_heater:

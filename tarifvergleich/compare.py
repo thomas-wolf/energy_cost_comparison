@@ -7,12 +7,17 @@ Szenarien
               (falls Kanal "dhw" vorhanden) der Warmwasser-Block in die günstigste Stunde des Fensters
   octopus_ev  Octopus optimiert: gleiche Verschiebungen (fairer Gegenwert; Octopus hat ebenfalls günstige Zonen)
 
-Nicht enthalten: Batterie-Arbitrage, Haushaltsgeräte, Heizbetrieb der Wärmepumpe.
+Beide optimierten Szenarien enthalten außerdem Batterie-Arbitrage (Netzladung bei günstigem, Entladung bei
+teurem Preis; siehe battery.py), sofern config battery.enabled gesetzt ist.
+
+Nicht enthalten: Haushaltsgeräte, Heizbetrieb der Wärmepumpe.
 """
 import re
 import statistics
 from collections import defaultdict
 from datetime import date, datetime, time as dtime, timedelta
+
+from . import battery
 
 Q = 900
 SCEN_LABELS = {
@@ -144,12 +149,13 @@ def _pct(vals, p):
 
 def compute(cfg, db, tariffs, d_from=None, d_to=None):
     tz = tariffs.tz
-    ch = {"imp": "grid_import", "exp": "grid_export", "ev": "ev", "dhw": "dhw", "dhwh": "dhw_heater"}
+    ch = {"imp": "grid_import", "exp": "grid_export", "ev": "ev", "dhw": "dhw", "dhwh": "dhw_heater",
+          "heat": "heating", "heath": "heat_heater"}
     ts0 = int(datetime.combine(d_from, dtime.min, tz).timestamp()) if d_from else 0
     ts1 = int(datetime.combine(d_to + timedelta(days=1), dtime.min, tz).timestamp()) if d_to else 2 ** 40
 
     with db.conn() as c:
-        rows = c.execute("SELECT ts, channel, kwh, res FROM energy WHERE ts>=? AND ts<? AND channel IN (?,?,?,?,?)",
+        rows = c.execute("SELECT ts, channel, kwh, res FROM energy WHERE ts>=? AND ts<? AND channel IN (?,?,?,?,?,?,?)",
                          (ts0, ts1, *ch.values())).fetchall()
         spot = {r["ts"]: r["eur_mwh"] for r in c.execute("SELECT ts, eur_mwh FROM spot WHERE ts>=? AND ts<?", (ts0, ts1))}
         api = {r["ts"]: r["total_ct"] for r in c.execute("SELECT ts, total_ct FROM tibber WHERE ts>=? AND ts<?", (ts0, ts1))}
@@ -164,6 +170,10 @@ def compute(cfg, db, tariffs, d_from=None, d_to=None):
     for d in data.values():  # Warmwasser = WP-Anteil + Heizstab-Anteil (nur während Warmwasserbetrieb)
         if "dhwh" in d:
             d["dhw"] = d.get("dhw", 0.0) + d["dhwh"]
+    for d in data.values():  # Heizung = WP-Anteil + Heizstab-Anteil (nur während Heizbetrieb, falls Kanal vorhanden)
+        if "heath" in d:
+            d["heat"] = d.get("heat", 0.0) + d["heath"]
+    has_heat = any("heat" in d for d in data.values())
     has_ev = any("ev" in d for d in data.values())
     has_dhw = any("dhw" in d for d in data.values())
 
@@ -184,10 +194,12 @@ def compute(cfg, db, tariffs, d_from=None, d_to=None):
         loc = tariffs.local(ts)
         imp = max(d["imp"], 0.0)
         ev_g = min(max(d.get("ev", 0.0), 0.0), imp) if has_ev else 0.0
+        dhw_g = min(max(d.get("dhw", 0.0), 0.0), max(imp - ev_g, 0.0)) if has_dhw else 0.0
+        heat_g = min(max(d.get("heat", 0.0), 0.0), max(imp - ev_g - dhw_g, 0.0)) if has_heat else 0.0
         recs.append({
             "ts": ts, "loc": loc, "imp": imp, "exp": max(d.get("exp", 0.0), 0.0),
-            "ev_grid": ev_g,
-            "dhw_grid": min(max(d.get("dhw", 0.0), 0.0), max(imp - ev_g, 0.0)) if has_dhw else 0.0,
+            "ev_grid": ev_g, "heat_grid": heat_g,
+            "dhw_grid": dhw_g,
             "po": tariffs.octopus_ct(ts), "pt": pt, "fi_t": tariffs.tibber_feed_in_ct(spot.get(ts)),
             "api": ts in api,
         })
@@ -196,9 +208,45 @@ def compute(cfg, db, tariffs, d_from=None, d_to=None):
     ev_groups = list(_groups(recs, w0, w1)) if has_ev else []
     dhw_groups = list(_groups(recs, d0, d1)) if has_dhw else []
 
-    def shift_all(price_key, ev, dhw):
+    bcfg = cfg.get("battery") or {}
+    bat_on = bool(bcfg.get("enabled", True)) and float(bcfg.get("capacity_kwh", 0) or 0) > 0
+    bat_days = []  # je Tag: (Stunden-Gruppen, nutzbare Kapazität)
+    if bat_on:
+        usable = float(bcfg["capacity_kwh"]) * float(bcfg.get("usable_share", 0.9))
+        by_day = defaultdict(list)
+        for r in recs:
+            by_day[r["loc"].date()].append(r)
+        for day, rs in sorted(by_day.items()):
+            hrs = defaultdict(list)
+            for r in rs:
+                hrs[r["ts"] // 3600].append(r)
+            exp_day = sum(r["exp"] for r in rs)
+            free = max(0.0, usable - exp_day) if bcfg.get("pv_reduces_capacity", True) else usable
+            bat_days.append(([hrs[k] for k in sorted(hrs)], free))
+
+    def apply_battery(price_key, cur, moved):
+        for hrs, free in bat_days:
+            hp = []
+            for h in hrs:
+                imps = [cur[r["ts"]] for r in h]
+                tot = sum(imps)
+                p_in = statistics.fmean(r[price_key] for r in h)
+                p_out = sum(i * r[price_key] for i, r in zip(imps, h)) / tot if tot > 0 else p_in
+                hp.append((p_in, p_out, tot))
+            delta, _ = battery.plan_day(hp, free, bcfg.get("max_kw", 5.0), bcfg.get("round_trip_eff", 0.9),
+                                        bcfg.get("wear_ct_per_kwh", 3.0))
+            for h, d, (_, _, tot) in zip(hrs, delta, hp):
+                if d > 1e-9:
+                    for r in h:
+                        cur[r["ts"]] += d / len(h)
+                elif d < -1e-9 and tot > 0:
+                    for r in h:
+                        cur[r["ts"]] += d * cur[r["ts"]] / tot
+                    moved["bat"] += -d
+
+    def shift_all(price_key, ev, dhw, bat=False):
         cur = {r["ts"]: r["imp"] for r in recs}
-        moved = {"ev": 0.0, "dhw": 0.0}
+        moved = {"ev": 0.0, "dhw": 0.0, "bat": 0.0}
         if ev:
             for g in ev_groups:
                 new, mv = _shift_ev(g, cur, price_key, max_kwh)
@@ -209,6 +257,8 @@ def compute(cfg, db, tariffs, d_from=None, d_to=None):
                 new, mv = _shift_block(g, cur, price_key, dhw_n, dhw_profile)
                 cur.update(new)
                 moved["dhw"] += mv
+        if bat and bat_days:
+            apply_battery(price_key, cur, moved)
         return cur, moved
 
     dhw_profile, dhw_profile_src = [1.0 / dhw_n] * dhw_n, "linear"
@@ -221,13 +271,15 @@ def compute(cfg, db, tariffs, d_from=None, d_to=None):
         learned = _learn_profile(dhw_groups, dhw_n)
         if learned:
             dhw_profile, dhw_profile_src = learned, "aus Messdaten gelernt"
-    optimized = has_ev or has_dhw
-    imp_t_all, mv_t = shift_all("pt", True, True)
-    imp_o_all, _ = shift_all("po", True, True)
+    optimized = has_ev or has_dhw or bat_on
+    imp_t_all, mv_t = shift_all("pt", True, True, bat_on)
+    imp_o_all, mv_o = shift_all("po", True, True, bat_on)
     imp_t_ev, _ = shift_all("pt", True, False)
     imp_t_dhw, _ = shift_all("pt", False, True)
+    imp_t_bat, mv_tb = shift_all("pt", False, False, True) if bat_on else (None, mv_t)
+    imp_o_bat, mv_ob = shift_all("po", False, False, True) if bat_on else (None, mv_o)
     moved_kwh, dhw_moved_kwh = mv_t["ev"], mv_t["dhw"]
-    sav = {"ev": 0.0, "dhw": 0.0}  # Ersparnis bei Tibber durch jede Verschiebung allein (€)
+    sav = {"ev": 0.0, "dhw": 0.0, "bat": 0.0, "bat_o": 0.0}  # Ersparnis durch jede Maßnahme allein (€)
 
     fi_o = tariffs.oct_feed_in
     scen_ids = ["octopus", "tibber"] + (["tibber_ev", "octopus_ev"] if optimized else [])
@@ -237,6 +289,7 @@ def compute(cfg, db, tariffs, d_from=None, d_to=None):
     exp_kwh = ev_kwh = dhw_kwh = spot_w = tib_w = 0.0
     above_oct_max = 0.0
     oct_max = max(tariffs.oct_q)
+    cons = {k: {"kwh": 0.0, "o": 0.0, "t": 0.0} for k in ("ev", "dhw", "heat", "rest", "exp")}
 
     for r in recs:
         imp, exp = r["imp"], r["exp"]
@@ -249,12 +302,23 @@ def compute(cfg, db, tariffs, d_from=None, d_to=None):
             c["octopus_ev"] = imp_o_all[r["ts"]] * r["po"] - exp * fi_o
             sav["ev"] += (imp - imp_t_ev[r["ts"]]) * r["pt"] / 100.0
             sav["dhw"] += (imp - imp_t_dhw[r["ts"]]) * r["pt"] / 100.0
+            if bat_on:
+                sav["bat"] += (imp - imp_t_bat[r["ts"]]) * r["pt"] / 100.0
+                sav["bat_o"] += (imp - imp_o_bat[r["ts"]]) * r["po"] / 100.0
         day, mon = r["loc"].date().isoformat(), r["loc"].strftime("%Y-%m")
         for acc in (tot, daily[day], monthly[mon]):
             for s in scen_ids:
                 acc[s] += c[s] / 100.0
             acc["imp"] += imp
             acc["q"] += 1
+        rest = max(imp - r["ev_grid"] - r["dhw_grid"] - r["heat_grid"], 0.0)
+        for k, kwh in (("ev", r["ev_grid"]), ("dhw", r["dhw_grid"]), ("heat", r["heat_grid"]), ("rest", rest)):
+            cons[k]["kwh"] += kwh
+            cons[k]["o"] += kwh * r["po"] / 100.0
+            cons[k]["t"] += kwh * r["pt"] / 100.0
+        cons["exp"]["kwh"] += exp
+        cons["exp"]["o"] -= exp * fi_o / 100.0
+        cons["exp"]["t"] -= exp * r["fi_t"] / 100.0
         exp_kwh += exp
         ev_kwh += r["ev_grid"]
         dhw_kwh += r["dhw_grid"]
@@ -270,6 +334,20 @@ def compute(cfg, db, tariffs, d_from=None, d_to=None):
     fee_o = float(cfg["octopus"]["base_fee_eur_month"]) * 12 / 365.0
     fee_t = float(cfg["tibber"]["base_fee_eur_month"]) * 12 / 365.0
     fee_of = lambda s, dq: (fee_o if s.startswith("octopus") else fee_t) * dq / 96.0
+
+    labels = {"ev": ("Auto (Netzladung)", has_ev), "dhw": ("Warmwasser (WP + Heizstab)", has_dhw),
+              "heat": ("Heizung (WP)", has_heat), "rest": ("Haushalt & Rest", True), "exp": ("Einspeisung (Gutschrift)", True)}
+    consumers = []
+    for k, (label, avail) in labels.items():
+        if not avail:
+            continue
+        c_ = cons[k]
+        consumers.append({
+            "id": k, "label": label, "kwh": c_["kwh"], "octopus_eur": c_["o"], "tibber_eur": c_["t"],
+            "diff_eur": c_["t"] - c_["o"],
+            "octopus_ct": c_["o"] / c_["kwh"] * 100 if c_["kwh"] and k != "exp" else None,
+            "tibber_ct": c_["t"] / c_["kwh"] * 100 if c_["kwh"] and k != "exp" else None,
+        })
 
     scenarios = {}
     for s in scen_ids:
@@ -332,13 +410,20 @@ def compute(cfg, db, tariffs, d_from=None, d_to=None):
                   "to": (max(r["loc"].date() for r in recs).isoformat() if recs else None),
                   "days_equiv": days_equiv, "quarters": tot["q"]},
         "has_ev": has_ev, "has_dhw": has_dhw, "optimized": optimized,
-        "breakdown": {"ev_eur": sav["ev"], "dhw_eur": sav["dhw"]},
+        "has_heat": has_heat, "consumers": consumers,
+        "has_bat": bat_on,
+        "battery": ({"capacity_kwh": float(bcfg["capacity_kwh"]), "usable_share": float(bcfg.get("usable_share", 0.9)),
+                     "max_kw": float(bcfg.get("max_kw", 5.0)), "round_trip_eff": float(bcfg.get("round_trip_eff", 0.9)),
+                     "wear_ct_per_kwh": float(bcfg.get("wear_ct_per_kwh", 3.0))} if bat_on else None),
+        "breakdown": {"ev_eur": sav["ev"], "dhw_eur": sav["dhw"], "bat_eur": sav["bat"], "bat_octopus_eur": sav["bat_o"]},
         "dhw_profile": {"shares": dhw_profile, "source": dhw_profile_src},
         "scenarios": scenarios, "deltas": deltas,
         "fee_per_day": {"octopus": fee_o, "tibber": fee_t},
         "kpi": {
             "import_kwh": tot["imp"], "export_kwh": exp_kwh, "ev_grid_kwh": ev_kwh, "ev_moved_kwh": moved_kwh,
             "dhw_grid_kwh": dhw_kwh, "dhw_moved_kwh": dhw_moved_kwh,
+            "bat_discharge_kwh_tibber": mv_tb["bat"] if bat_on else 0.0,
+            "bat_discharge_kwh_octopus": mv_ob["bat"] if bat_on else 0.0,
             "tibber_avg_ct_weighted": tib_w / tot["imp"] if tot["imp"] else None,
             "octopus_avg_ct_weighted": (sum(r["imp"] * r["po"] for r in recs) / tot["imp"]) if tot["imp"] else None,
             "spot_avg_ct": statistics.fmean(spot_vals) if spot_vals else None,

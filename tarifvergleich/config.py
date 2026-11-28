@@ -52,6 +52,18 @@ DEFAULTS = {
         # "auto" = aus deinen Messdaten lernen, "linear" = gleichmäßig. Warmwasser ist progressiv.
         "profile": "auto",
     },
+    "battery": {
+        # Batterie-Arbitrage in den optimierten Szenarien (beide Tarife): aus dem Netz laden, wenn es günstig ist,
+        # und zu teuren Zeiten das Haus damit versorgen. Aus: enabled: false.
+        "enabled": True,
+        "capacity_kwh": 12.0,        # Nennkapazität
+        "usable_share": 0.9,         # nutzbarer Anteil (Reserve, Entladetiefe)
+        "max_kw": 5.0,               # max. Lade-/Entladeleistung
+        "round_trip_eff": 0.90,      # Wirkungsgrad Laden + Entladen zusammen
+        "wear_ct_per_kwh": 3.0,      # Verschleißkosten je entladener kWh (Zyklus lohnt nur, wenn die Spanne sie deckt)
+        # Tage mit viel Einspeisung: PV füllt die Batterie ohnehin, die Kapazität für Netzladung sinkt um die Tageseinspeisung.
+        "pv_reduces_capacity": True,
+    },
     "home_assistant": {"url": "http://homeassistant:8123", "token": ""},
     "evcc": {"url": "http://evcc:7070"},
     # Logische Kanäle -> Datenquelle. Pflicht: grid_import. Optional: grid_export, ev, dhw.

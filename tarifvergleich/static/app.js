@@ -93,7 +93,7 @@ function render(d) {
   const word = (x) => (x.eur < 0 ? '<span class="down">günstiger</span>' : '<span class="up">teurer</span>');
   const line = (x, txt) => `${txt}: <b>${word(x)} um ${eur0(Math.abs(x.eur))}</b>${x.pct != null ? ` (${nf(1).format(Math.abs(x.pct))} %)` : ""}`;
   let html = `<span class="big">Tibber wäre ${word(main)} gewesen: ${signed(main.eur, eur0)} (${signed(main.pct ?? 0, (v) => nf(1).format(v) + " %")})</span>`;
-  const what = [d.has_ev && "Auto-Laden in den günstigsten Nachtviertelstunden", d.has_dhw && "Warmwasser in der günstigsten Stunde"].filter(Boolean);
+  const what = [d.has_ev && "Auto-Laden in den günstigsten Nachtviertelstunden", d.has_dhw && "Warmwasser in der günstigsten Stunde", d.has_bat && "Batterie-Netzladung bei niedrigen Preisen"].filter(Boolean);
   html += dl.switch
     ? `Verglichen mit deinem Octopus-Tarif heute – bei Tibber mit ${what.join(" und ")}.`
     : "Verglichen mit deinem Octopus-Tarif, bei gleichem Verbrauch.";
@@ -181,6 +181,13 @@ function render(d) {
   $("#t-day").innerHTML = `<thead><tr><th>Tag</th><th>kWh</th>${ids.map((s) => `<th>${s.short}</th>`).join("")}<th>Differenz</th></tr></thead><tbody>` +
     d.daily.slice().reverse().map((r, i) => `<tr><td>${dDE(r.key)}</td><td>${nf(1).format(r.import_kwh)}</td>${ids.map((s) => `<td>${eur2(r[s.id])}</td>`).join("")}<td>${signed(dd[dd.length - 1 - i], eur2)}</td></tr>`).join("") + "</tbody>";
 
+  /* Verbraucher */
+  const cs = d.consumers || [];
+  const sum = (f) => cs.reduce((a2, c) => a2 + c[f], 0);
+  $("#t-cons").innerHTML = `<thead><tr><th>Verbraucher</th><th>kWh</th><th>Octopus</th><th>Tibber</th><th>Differenz</th><th>Ø Octopus</th><th>Ø Tibber</th></tr></thead><tbody>` +
+    cs.map((c) => `<tr><td>${c.label}</td><td>${c.id === "exp" ? "−" : ""}${nf(0).format(c.kwh)}</td><td>${eur0(c.octopus_eur)}</td><td>${eur0(c.tibber_eur)}</td><td>${signed(c.diff_eur, eur0)}</td><td>${c.octopus_ct != null ? nf(1).format(c.octopus_ct) + " ct" : "–"}</td><td>${c.tibber_ct != null ? nf(1).format(c.tibber_ct) + " ct" : "–"}</td></tr>`).join("") +
+    `<tr><td><b>Summe (ohne Grundgebühr)</b></td><td></td><td><b>${eur0(sum("octopus_eur"))}</b></td><td><b>${eur0(sum("tibber_eur"))}</b></td><td><b>${signed(sum("diff_eur"), eur0)}</b></td><td></td><td></td></tr></tbody>`;
+
   /* Kennzahlen */
   const k = d.kpi, cov = d.coverage;
   const kp = [
@@ -189,6 +196,8 @@ function render(d) {
     ["Auto: Netz-Ladeenergie", d.has_ev ? `${nf(0).format(k.ev_grid_kwh)} kWh` : "kein Kanal „ev“"],
     ["… davon verschoben", d.has_ev ? `${nf(0).format(k.ev_moved_kwh)} kWh` : "–"],
     ["Tibber: Ersparnis durch Auto-Verschiebung", d.has_ev ? eur0(d.breakdown.ev_eur) : "–"],
+    ["Batterie-Arbitrage: Ersparnis Tibber / Octopus", d.has_bat ? `${eur0(d.breakdown.bat_eur)} / ${eur0(d.breakdown.bat_octopus_eur)}` : "aus"],
+    ["… entladene Energie Tibber / Octopus", d.has_bat ? `${nf(0).format(k.bat_discharge_kwh_tibber)} / ${nf(0).format(k.bat_discharge_kwh_octopus)} kWh` : "–"],
     ["Warmwasser: Netz-Energie", d.has_dhw ? `${nf(0).format(k.dhw_grid_kwh)} kWh` : "kein Kanal „dhw“"],
     ["… davon verschoben", d.has_dhw ? `${nf(0).format(k.dhw_moved_kwh)} kWh` : "–"],
     ["Tibber: Ersparnis durch Warmwasser-Verschiebung", d.has_dhw ? eur0(d.breakdown.dhw_eur) : "–"],

@@ -208,6 +208,36 @@ def test_parse_window_formats():
         raise AssertionError(bad)
 
 
+def test_battery_arbitrage_respects_capacity_and_efficiency():
+    from tarifvergleich import battery
+    # 6 Stunden: 2 billig, 2 teuer, Netzbezug 3 kWh/h
+    hours = [(20, 20, 3.0)] * 2 + [(40, 40, 3.0)] * 2 + [(20, 20, 3.0)] * 2
+    delta, val = battery.plan_day(hours, usable_kwh=4.0, max_kw=5.0, round_trip_eff=0.9, wear_ct_per_kwh=0.0)
+    charged = sum(d for d in delta if d > 0)
+    out = -sum(d for d in delta if d < 0)
+    assert abs(out - charged * 0.9) < 1e-3 and out <= 4.0 * 0.9 ** 0.5 + 1e-3
+    assert all(d <= 0 for d in delta[2:4]) and val > 0
+    # Spanne zu klein (Verluste + Verschleiß) -> nichts tun
+    delta, val = battery.plan_day([(20, 20, 3.0), (22, 22, 3.0)], 4.0, 5.0, 0.9, 3.0)
+    assert val == 0 and not any(delta)
+
+
+def test_consumer_split_sums_to_total():
+    cfg, db, t = mkenv()
+    cfg["channels"]["heating"] = {}
+    base = int(time.mktime((2025, 12, 1, 0, 0, 0, 0, 0, 0)))
+    with db.conn() as c:
+        for i in range(96):
+            ts = base + i * 900
+            for ch, v in (("grid_import", 0.5), ("ev", 0.2), ("heating", 0.1)):
+                c.execute("INSERT INTO energy(ts,channel,kwh,res) VALUES (?,?,?,'q')", (ts, ch, v))
+            c.execute("INSERT INTO spot(ts, eur_mwh) VALUES (?,?)", (ts, 80.0))
+    d = compare.compute(cfg, db, t)
+    cs = {c["id"]: c for c in d["consumers"]}
+    assert {"ev", "heat", "rest"} <= set(cs) and abs(cs["heat"]["kwh"] - 9.6) < 1e-6
+    assert abs(sum(c["octopus_eur"] for c in d["consumers"]) - d["scenarios"]["octopus"]["energy_eur"]) < 1e-6
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

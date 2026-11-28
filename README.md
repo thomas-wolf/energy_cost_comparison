@@ -43,7 +43,10 @@ Kalibrierung: Tibber-Preis ≈ (1 + MwSt) × Börsenpreis + Aufschlag. Der Aufsc
 - **Octopus optimiert**: dieselben Verschiebungen für Octopus, damit der Vergleich fair ist.
 - Mit Kanal `dhw` (Strom der WP nur für Warmwasser) wird der Warmwasser-Block als zusammenhängende Stunde in die günstigste Zeit von `dhw.window` gelegt. Bei Octopus ändert das kaum etwas, weil 12–16 Uhr ohnehin eine einheitliche günstige Zone ist.
 
-Nicht enthalten: Batterie-Arbitrage, Haushaltsgeräte, Wärmepumpe, zeitvariable Netzentgelte. Das stellt Tibber eher schlechter dar, als es mit Steuerung wäre.
+- **Batterie-Arbitrage** (`battery:`): in beiden optimierten Szenarien lädt die Batterie je Tag zu den günstigsten Stunden aus dem Netz und speist das Haus in den teuersten Stunden. Berücksichtigt werden Kapazität, Leistungsgrenze, Wirkungsgrad, Verschleißkosten je kWh und – an Tagen mit viel Einspeisung – die schon durch PV belegte Kapazität. Bei Octopus greift der Effekt über die Zonen (21,1 ct nachts/mittags gegen 33,1 ct abends), daher wird er fair für beide gerechnet. Abschalten mit `battery.enabled: false`.
+- **Kosten nach Verbraucher**: Netzbezug wird je Viertelstunde in Auto, Warmwasser, Heizung (optionaler Kanal `heating`, optional `heat_heater`) und Rest aufgeteilt und mit beiden Tarifen bewertet. PV-Eigenverbrauch ist darin nicht sichtbar, die Zuordnung erfolgt in dieser Reihenfolge.
+
+Nicht enthalten: Haushaltsgeräte, Wärmepumpen-Verschiebung der Heizung, zeitvariable Netzentgelte.
 
 ## Hinweise
 
