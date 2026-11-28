@@ -16,7 +16,11 @@ Zum Ausprobieren ohne echte Daten: `python -m tarifvergleich.demo /tmp/demo.db` 
 
 1. `tibber.token` (oder `TIBBER_TOKEN`).
 2. `home_assistant.token` (Long-Lived Access Token) und `home_assistant.url`.
-3. `channels`: kumulative kWh-Zähler für `grid_import` (Pflicht), `grid_export` und `ev` (optional). Quelle `ha` (Entity-ID) oder `evcc` (Pfad in `/api/state`). Einheit Wh/kWh/MWh wird aus HA erkannt.
+3. `channels`: je Kanal eine Quelle (`ha` mit Entity-ID oder `evcc` mit Pfad in `/api/state`) und eine Art (`kind`):
+   `counter` (kumulativer kWh-Zähler), `session` (Zähler, der je Ladesession auf 0 springt) oder `power`
+   (Momentanleistung in W/kW; wird alle 30 s abgetastet und integriert, `direction: positive|negative` trennt
+   Bezug und Einspeisung eines vorzeichenbehafteten Sensors). Pflicht ist `grid_import`; `grid_export`, `ev`
+   (Auto) und `dhw` (Warmwasser der WP) sind optional.
 4. Grundgebühren beider Tarife und die Einspeisevergütung. Standardwert 0 beziehungsweise 8 ct, das verfälscht den Vergleich.
 5. Octopus-Zonen prüfen: **0–2 Uhr ist als 28,1 ct angenommen**, weil nur 2–24 Uhr genannt waren.
 
@@ -24,6 +28,7 @@ Zum Ausprobieren ohne echte Daten: `python -m tarifvergleich.demo /tmp/demo.db` 
 
 | Job | Takt | Aufgabe |
 |---|---|---|
+| `power` | alle 30 s | tastet Leistungs-Kanäle ab und integriert sie zu kWh |
 | `meters` | alle 15 min | liest Zähler, speichert die Differenz je Viertelstunde |
 | `tibber` | stündlich | holt Viertelstundenpreise heute/morgen (Tibber kann nicht rückwärts) |
 | `spot` | alle 3 h | Börsenpreise (Energy-Charts, DE-LU) ab `start_date`, rechnet damit Tibber-Preise der Vergangenheit nach |

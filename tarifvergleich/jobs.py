@@ -7,10 +7,11 @@ log = logging.getLogger("jobs")
 
 
 class Job:
-    def __init__(self, name, fn, interval_s, align=False, offset_s=0, run_at_start=True, start_delay_s=5):
+    def __init__(self, name, fn, interval_s, align=False, offset_s=0, run_at_start=True, start_delay_s=5, quiet=False):
         self.name, self.fn, self.interval_s = name, fn, interval_s
         self.align, self.offset_s = align, offset_s
         self.run_at_start, self.start_delay_s = run_at_start, start_delay_s
+        self.quiet, self._last_ok = quiet, True  # quiet: Status nur bei Fehler/Wechsel schreiben (schont die SD-Karte)
         self.event = threading.Event()
 
 
@@ -44,6 +45,10 @@ class Runner:
         except Exception as e:
             msg, ok = str(e), False
             log.warning("Job %s fehlgeschlagen: %s", j.name, e)
+        changed = ok != j._last_ok
+        j._last_ok = ok
+        if j.quiet and ok and not changed and self.db.kv_get(f"job:{j.name}"):
+            return
         self.db.kv_set(f"job:{j.name}", {"ok": ok, "msg": str(msg)[:500], "at": int(t0),
                                          "seconds": round(time.time() - t0, 1)})
 

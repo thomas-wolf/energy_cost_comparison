@@ -1,8 +1,17 @@
-"""Verbrauchs-Collector: kumulative Energiezähler (Home Assistant / evcc) -> Viertelstundenwerte."""
+"""Verbrauchs-Collector: Home Assistant / evcc -> Viertelstundenwerte (kWh).
+
+Kanal-Arten (`kind` je Kanal, Standard `counter`):
+  counter  kumulativer Energiezähler (kWh/Wh/MWh, steigend)
+  session  Zähler, der bei jeder Ladesession auf 0 zurückspringt (z. B. evcc session_energy)
+  power    Momentanleistung (W/kW): wird alle ~30 s abgetastet und zu kWh integriert;
+           `direction: positive|negative` trennt Bezug und Einspeisung eines vorzeichenbehafteten Sensors
+"""
 import json
 import logging
+import threading
 import time
-from datetime import datetime, timedelta
+from collections import deque
+from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from .fetch import http_json
@@ -10,22 +19,32 @@ from .fetch import http_json
 log = logging.getLogger("meters")
 Q = 900
 UNIT_TO_KWH = {"wh": 0.001, "kwh": 1.0, "mwh": 1000.0}
+UNIT_TO_KW = {"w": 0.001, "kw": 1.0, "mw": 1000.0}
+
+_power_lock = threading.Lock()
+_power = {}  # Kanal -> {"cum": kWh seit Start, "last": (t, kW) | None, "hist": deque[(t, cum)]}
 
 
 def _ha_headers(cfg):
     return {"Authorization": f"Bearer {cfg['home_assistant']['token']}"}
 
 
-def _read_ha(cfg, spec):
+def _ha_state(cfg, spec):
     url = f"{cfg['home_assistant']['url'].rstrip('/')}/api/states/{spec['entity']}"
     js = http_json(url, headers=_ha_headers(cfg), timeout=15)
     st = js.get("state")
     if st in (None, "unknown", "unavailable", ""):
         raise RuntimeError(f"{spec['entity']}: Zustand '{st}'")
-    unit = (spec.get("unit") or js.get("attributes", {}).get("unit_of_measurement") or "kWh").lower()
+    unit = (spec.get("unit") or js.get("attributes", {}).get("unit_of_measurement") or "").lower()
+    return float(st), unit
+
+
+def _read_ha(cfg, spec):
+    v, unit = _ha_state(cfg, spec)
+    unit = unit or "kwh"
     if unit not in UNIT_TO_KWH:
         raise RuntimeError(f"{spec['entity']}: Einheit '{unit}' nicht unterstützt (kWh/Wh/MWh)")
-    return float(st) * UNIT_TO_KWH[unit]
+    return v * UNIT_TO_KWH[unit]
 
 
 def _dig(obj, path):
@@ -34,23 +53,94 @@ def _dig(obj, path):
     return obj
 
 
-def _read_evcc(cfg, spec, cache):
+def _evcc_value(cfg, spec, cache):
     if "evcc" not in cache:
         cache["evcc"] = http_json(f"{cfg['evcc']['url'].rstrip('/')}/api/state", timeout=15)
     st = cache["evcc"]
     st = st.get("result", st)  # ältere evcc-Versionen kapseln in "result"
-    unit = (spec.get("unit") or "kWh").lower()
-    return float(_dig(st, spec["path"])) * UNIT_TO_KWH[unit]
+    return float(_dig(st, spec["path"]))
 
 
 def read_channel(cfg, spec, cache):
+    """Energie-Zählerstand in kWh (counter/session)."""
     src = spec.get("source", "ha")
-    v = _read_ha(cfg, spec) if src == "ha" else _read_evcc(cfg, spec, cache) if src == "evcc" else None
-    if v is None:
+    if src == "ha":
+        v = _read_ha(cfg, spec)
+    elif src == "evcc":
+        v = _evcc_value(cfg, spec, cache) * UNIT_TO_KWH[(spec.get("unit") or "kWh").lower()]
+    else:
         raise RuntimeError(f"Unbekannte Quelle '{src}'")
     return v * float(spec.get("factor", 1.0))
 
 
+def _read_power_kw(cfg, spec, cache):
+    src = spec.get("source", "ha")
+    if src == "ha":
+        v, unit = _ha_state(cfg, spec)
+        unit = unit or "w"
+        if unit not in UNIT_TO_KW:
+            raise RuntimeError(f"{spec['entity']}: Leistungseinheit '{unit}' nicht unterstützt (W/kW/MW)")
+        return v * UNIT_TO_KW[unit]
+    if src == "evcc":
+        return _evcc_value(cfg, spec, cache) * UNIT_TO_KW[(spec.get("unit") or "W").lower()]
+    raise RuntimeError(f"Unbekannte Quelle '{src}'")
+
+
+def _direction(kw, spec):
+    d = spec.get("direction")
+    if d == "positive":
+        return max(kw, 0.0)
+    if d == "negative":
+        return max(-kw, 0.0)
+    return kw
+
+
+# ---------------------------------------------------------------- Leistung -> Energie (Abtastung)
+def sample_power(cfg, db, now=None):
+    """Alle ~30 s aufrufen: liest Leistungskanäle und integriert (Trapez) zu kWh."""
+    chans = {n: s for n, s in (cfg.get("channels") or {}).items() if s.get("kind") == "power"}
+    if not chans:
+        return "keine Leistungs-Kanäle"
+    now = time.time() if now is None else now
+    raw, cache, ok, errs = {}, {}, 0, []
+    for name, spec in chans.items():
+        try:
+            key = (spec.get("source", "ha"), spec.get("entity") or spec.get("path"), spec.get("unit"))
+            if key not in raw:
+                raw[key] = _read_power_kw(cfg, spec, cache)
+            kw = _direction(raw[key] * float(spec.get("factor", 1.0)), spec)
+        except Exception as e:
+            errs.append(f"{name}: {e}")
+            continue
+        with _power_lock:
+            st = _power.get(name)
+            if st is None:
+                with db.conn() as c:
+                    r = c.execute("SELECT value FROM reading WHERE channel=?", (name,)).fetchone()
+                st = _power[name] = {"cum": r["value"] if r else 0.0, "last": None, "hist": deque(maxlen=16)}
+            if st["last"] and 0 < now - st["last"][0] <= 120:  # keine Integration über Ausfälle hinweg
+                st["cum"] += (st["last"][1] + kw) / 2.0 * (now - st["last"][0]) / 3600.0
+            st["last"] = (now, kw)
+            st["hist"].append((now, st["cum"]))
+        ok += 1
+    if ok == 0:
+        raise RuntimeError("; ".join(errs))
+    return f"{ok}/{len(chans)} Leistungskanäle abgetastet" + (" – " + "; ".join(errs) if errs else "")
+
+
+def _power_cum_at(name, t):
+    """Kumulierte kWh zum Zeitpunkt t (lineare Interpolation zwischen den Abtastwerten)."""
+    with _power_lock:
+        hist = list(_power.get(name, {}).get("hist", ()))
+    if not hist or t < hist[0][0]:
+        return None
+    for (t0, c0), (t1, c1) in zip(hist, hist[1:]):
+        if t0 <= t <= t1:
+            return c0 if t1 == t0 or t1 - t0 > 120 else c0 + (c1 - c0) * (t - t0) / (t1 - t0)
+    return hist[-1][1] if t - hist[-1][0] <= 45 else None
+
+
+# ---------------------------------------------------------------- Viertelstunden-Collector
 def collect(cfg, db, now=None):
     """Einmal pro Viertelstunde aufrufen: liest alle Kanäle, schreibt kWh je Intervall."""
     channels = cfg.get("channels") or {}
@@ -60,8 +150,14 @@ def collect(cfg, db, now=None):
     boundary = now - now % Q
     cache, ok, errs = {}, 0, []
     for name, spec in channels.items():
+        kind = spec.get("kind", "counter")
         try:
-            v = read_channel(cfg, spec, cache)
+            if kind == "power":
+                v = _power_cum_at(name, boundary)
+                if v is None:
+                    raise RuntimeError("keine Abtastwerte um die Viertelstunde (Job 'power' läuft?)")
+            else:
+                v = read_channel(cfg, spec, cache)
         except Exception as e:  # einzelner Kanal darf andere nicht blockieren
             errs.append(f"{name}: {e}")
             continue
@@ -69,13 +165,20 @@ def collect(cfg, db, now=None):
             prev = c.execute("SELECT ts, value FROM reading WHERE channel=?", (name,)).fetchone()
             if prev:
                 gap = (boundary - prev["ts"]) // Q
-                if gap >= 1 and v >= prev["value"] - 1e-9:
-                    per = (v - prev["value"]) / gap
-                    res = "q" if gap == 1 else "gap"
-                    c.executemany("INSERT OR REPLACE INTO energy(ts, channel, kwh, res) VALUES(?,?,?,?)",
-                                  [(prev["ts"] + i * Q, name, per, res) for i in range(gap)])
-                elif v < prev["value"] - 1e-9:
-                    log.warning("Zähler %s zurückgesetzt (%.3f -> %.3f), Intervall verworfen", name, prev["value"], v)
+                if kind == "power" and gap != 1:
+                    pass  # Lücken bei Abtastung nicht raten: fehlt dann, Backfill kann stündlich auffüllen
+                elif gap >= 1:
+                    if v >= prev["value"] - 1e-9:
+                        delta = v - prev["value"]
+                    elif kind == "session":
+                        delta = v  # neue Session hat bei 0 begonnen
+                    else:
+                        delta = None
+                        log.warning("Zähler %s zurückgesetzt (%.3f -> %.3f), Intervall verworfen", name, prev["value"], v)
+                    if delta is not None:
+                        per, res = delta / gap, ("q" if gap == 1 else "gap")
+                        c.executemany("INSERT OR REPLACE INTO energy(ts, channel, kwh, res) VALUES(?,?,?,?)",
+                                      [(prev["ts"] + i * Q, name, per, res) for i in range(gap)])
             if not prev or boundary > prev["ts"]:
                 c.execute("INSERT OR REPLACE INTO reading(channel, ts, value) VALUES(?,?,?)", (name, boundary, v))
         ok += 1
@@ -90,50 +193,61 @@ def collect(cfg, db, now=None):
 # ---------------------------------------------------------------- Backfill aus HA-Langzeitstatistik
 def backfill_ha(cfg, db):
     """Stundenwerte aus der HA-Statistik holen und gleichmäßig auf Viertelstunden verteilen.
-    Überschreibt nie vorhandene (genauere) Werte."""
+    Zähler: Änderung je Stunde. Leistungssensoren: Stundenmittel × 1 h (innerhalb der Stunde wird
+    Bezug/Einspeisung dabei saldiert, daher nur eine Näherung). Überschreibt nie vorhandene Werte."""
     from websockets.sync.client import connect  # lazy: nur hier gebraucht
 
-    ha_channels = {n: s for n, s in (cfg.get("channels") or {}).items() if s.get("source", "ha") == "ha"}
-    if not ha_channels:
+    ha = {n: s for n, s in (cfg.get("channels") or {}).items() if s.get("source", "ha") == "ha"}
+    if not ha:
         return "keine HA-Kanäle"
     tz = ZoneInfo(cfg["timezone"])
     url = cfg["home_assistant"]["url"].rstrip("/").replace("https://", "wss://").replace("http://", "ws://")
     start = datetime.fromisoformat(str(cfg["start_date"])).replace(tzinfo=tz)
     end = datetime.now(tz).replace(minute=0, second=0, microsecond=0)  # nur volle Stunden
-    ids = {spec["entity"]: n for n, spec in ha_channels.items()}
-    inserted = 0
+    ids = sorted({s["entity"] for s in ha.values()})
+    power_ids = sorted({s["entity"] for s in ha.values() if s.get("kind") == "power"})
+    count_ids = [i for i in ids if i not in power_ids]
+    inserted, msg_id = 0, [0]
     with connect(f"{url}/api/websocket", open_timeout=15, max_size=64 * 1024 * 1024) as ws:
         json.loads(ws.recv())  # auth_required
         ws.send(json.dumps({"type": "auth", "access_token": cfg["home_assistant"]["token"]}))
         if json.loads(ws.recv()).get("type") != "auth_ok":
             raise RuntimeError("HA-Websocket: Authentifizierung fehlgeschlagen")
 
-        def call(i, payload):
-            ws.send(json.dumps({"id": i, **payload}))
+        def call(payload):
+            msg_id[0] += 1
+            ws.send(json.dumps({"id": msg_id[0], **payload}))
             while True:
                 m = json.loads(ws.recv(timeout=120))
-                if m.get("id") == i:
+                if m.get("id") == msg_id[0]:
                     if not m.get("success", True):
                         raise RuntimeError(f"HA: {m.get('error')}")
                     return m["result"]
 
-        meta = call(1, {"type": "recorder/get_statistics_metadata", "statistic_ids": list(ids)})
-        units = {m["statistic_id"]: (m.get("statistics_unit_of_measurement") or "kWh").lower() for m in meta}
-        res = call(2, {"type": "recorder/statistics_during_period", "start_time": start.isoformat(),
-                       "end_time": end.isoformat(), "statistic_ids": list(ids), "period": "hour",
-                       "types": ["change"]})
-    for eid, rows in res.items():
-        name, spec = ids[eid], ha_channels[ids[eid]]
-        f = UNIT_TO_KWH.get(units.get(eid, "kwh"), 1.0) * float(spec.get("factor", 1.0))
+        meta = call({"type": "recorder/get_statistics_metadata", "statistic_ids": ids})
+        units = {m["statistic_id"]: (m.get("statistics_unit_of_measurement") or "").lower() for m in meta}
+        common = {"start_time": start.isoformat(), "end_time": end.isoformat(), "period": "hour"}
+        res_count = call({"type": "recorder/statistics_during_period", "statistic_ids": count_ids,
+                          "types": ["change"], **common}) if count_ids else {}
+        res_power = call({"type": "recorder/statistics_during_period", "statistic_ids": power_ids,
+                          "types": ["mean"], **common}) if power_ids else {}
+
+    def to_ts(s):
+        return int(s / 1000) if isinstance(s, (int, float)) else int(datetime.fromisoformat(s).timestamp())
+
+    for name, spec in ha.items():
+        eid, power = spec["entity"], spec.get("kind") == "power"
+        rows = (res_power if power else res_count).get(eid, [])
+        unit = units.get(eid, "")
+        f = float(spec.get("factor", 1.0)) * (UNIT_TO_KW.get(unit or "w", 0.001) if power else UNIT_TO_KWH.get(unit or "kwh", 1.0))
         out = []
         for r in rows:
-            ch = r.get("change")
-            if ch is None:
+            val = r.get("mean" if power else "change")
+            if val is None:
                 continue
-            s = r["start"]
-            ts = int(s / 1000) if isinstance(s, (int, float)) else int(datetime.fromisoformat(s).timestamp())
-            kwh = max(float(ch), 0.0) * f / 4.0
-            out += [(ts + i * Q, name, kwh, "h") for i in range(4)]
+            kwh = (_direction(float(val) * f, spec) if power else max(float(val), 0.0) * f)  # kW × 1 h = kWh
+            ts = to_ts(r["start"])
+            out += [(ts + i * Q, name, kwh / 4.0, "h") for i in range(4)]
         with db.conn() as c:
             before = c.total_changes
             c.executemany("INSERT OR IGNORE INTO energy(ts, channel, kwh, res) VALUES(?,?,?,?)", out)

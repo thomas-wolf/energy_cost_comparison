@@ -19,6 +19,8 @@ def main():
     tariffs = Tariffs(cfg, db)
 
     jobs = [
+        # Leistungssensoren (z. B. evcc_grid_power) alle 30 s abtasten und zu kWh integrieren
+        Job("power", lambda: meters.sample_power(cfg, db), 30, run_at_start=True, start_delay_s=2, quiet=True),
         # Zähler: jede Viertelstunde, 20 s nach der vollen Viertelstunde
         Job("meters", lambda: meters.collect(cfg, db), 900, align=True, offset_s=20, run_at_start=True),
         # Tibber: stündlich (Preise für morgen erscheinen am frühen Nachmittag)

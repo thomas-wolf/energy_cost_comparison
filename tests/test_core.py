@@ -122,6 +122,51 @@ def test_dhw_progressive_profile_changes_block_choice():
     assert abs(r["kpi"]["import_kwh"] - (0.1 * 24 + 4.0)) < 1e-6
 
 
+def test_power_integration_and_boundary_interpolation():
+    cfg, db, _ = mkenv()
+    cfg["channels"] = {
+        "grid_import": {"source": "ha", "entity": "p", "kind": "power", "direction": "positive"},
+        "grid_export": {"source": "ha", "entity": "p", "kind": "power", "direction": "negative"},
+    }
+    meters._power.clear()
+    series = {"v": 0.0}
+    orig = meters._read_power_kw
+    meters._read_power_kw = lambda c, s, cache: series["v"]
+    try:
+        t0 = 1_800_000_000 - 1_800_000_000 % 900
+        # Quartal 1: 2 kW Bezug; Quartal 2: -1 kW (Einspeisung); Abtastung alle 30 s
+        for step in range(0, 2 * 30 + 1):
+            t = t0 + step * 30
+            series["v"] = 2.0 if t < t0 + 900 else -1.0
+            meters.sample_power(cfg, db, now=t)
+            if step % 30 == 0 and step > 0:
+                meters.collect(cfg, db, now=t + 1)
+        # erste Collect-Zeile bei t0+900 hat keine Vorgänger -> nur Reading; zweite schreibt Quartal 2
+    finally:
+        meters._read_power_kw = orig
+    with db.conn() as c:
+        rows = {(r["channel"], r["ts"] - t0): r["kwh"] for r in c.execute("SELECT * FROM energy")}
+    assert abs(rows[("grid_export", 900)] - 0.25) < 0.02, rows      # 1 kW * 0,25 h
+    assert abs(rows.get(("grid_import", 900), 0.0)) < 0.02, rows
+
+
+def test_session_counter_reset_counts_new_session():
+    cfg, db, _ = mkenv()
+    cfg["channels"] = {"ev": {"source": "ha", "entity": "s", "kind": "session"}}
+    vals = iter([5.0, 7.0, 1.5])
+    orig = meters.read_channel
+    meters.read_channel = lambda c, s, cache: next(vals)
+    try:
+        t0 = 1_800_000_000 - 1_800_000_000 % 900
+        for i in range(3):
+            meters.collect(cfg, db, now=t0 + i * 900 + 20)
+    finally:
+        meters.read_channel = orig
+    with db.conn() as c:
+        got = [round(r["kwh"], 3) for r in c.execute("SELECT kwh FROM energy ORDER BY ts")]
+    assert got == [2.0, 1.5], got
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

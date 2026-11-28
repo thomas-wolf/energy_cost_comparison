@@ -42,32 +42,35 @@ home_assistant:
 evcc:
   url: http://host.docker.internal:7070
 
-# Kumulative Energiezähler (kWh, steigend). Entitäten später einfach hier eintragen.
-# grid_import ist Pflicht; grid_export und ev sind optional (ohne ev entfallen die Auto-Szenarien).
+# Kanäle. Jeder Kanal liefert kWh je Viertelstunde. Entitäten später einfach hier eintragen/anpassen.
+# kind (je Kanal):
+#   counter  kumulativer Energiezähler in kWh/Wh/MWh (Standard)
+#   session  Zähler, der je Ladesession auf 0 zurückspringt
+#   power    Momentanleistung in W/kW; wird alle 30 s abgetastet und integriert.
+#            direction: positive (nur Werte > 0) | negative (nur Werte < 0, als Betrag)
+# Pflicht: grid_import. Optional: grid_export, ev (Auto), dhw (Warmwasser der WP).
 channels:
+  # evcc_grid_power: positiv = Bezug, negativ = Einspeisung -> ein Sensor, zwei Kanäle
   grid_import:
     source: ha
-    entity: sensor.CHANGE_ME_netzbezug_kwh
+    entity: sensor.evcc_grid_power
+    kind: power
+    direction: positive
   grid_export:
     source: ha
-    entity: sensor.CHANGE_ME_einspeisung_kwh
-  # Energie, die das Auto geladen hat (aus Netz+PV zusammen; die Netz-Anteile werden intern begrenzt):
+    entity: sensor.evcc_grid_power
+    kind: power
+    direction: negative
+  # Auto: Energie der Ladesessions (setzt bei jeder Session zurück)
   ev:
     source: ha
-    entity: sensor.CHANGE_ME_wallbox_energie_kwh
-  # Stromverbrauch der Wärmepumpe NUR für Warmwasser (kumulativ, kWh). Optional, aber nötig für die
-  # Warmwasser-Verschiebung. Falls es keinen Zähler gibt: in HA ein Riemann-Integral-Helferlein auf
-  # (WP-Leistung, wenn "Warmwasser aktiv") bauen und hier eintragen.
-  # dhw:
-  #   source: ha
-  #   entity: sensor.CHANGE_ME_wp_warmwasser_kwh
-  # Alternative: direkt aus evcc (Punkt-Pfad in /api/state):
+    entity: sensor.evcc_garage_session_energy
+    kind: session
+  # Besser (kein Verlust am Session-Ende), falls vorhanden: kumulierter Gesamtzähler aus evcc
   # ev:
   #   source: evcc
   #   path: loadpoints.0.chargeTotalImport
-  # Optionales Beispiel mit Einheiten-/Faktor-Anpassung:
-  # grid_import:
-  #   source: ha
-  #   entity: sensor.zaehler_wh
-  #   unit: Wh              # überschreibt die Einheit aus HA
-  #   factor: 1.0
+  # Strom der Wärmepumpe nur für Warmwasser (kumulativ kWh) – bitte Einheit/Verhalten in HA prüfen
+  dhw:
+    source: ha
+    entity: sensor.verbrauch_wp_ww
