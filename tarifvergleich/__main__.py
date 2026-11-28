@@ -17,8 +17,11 @@ def main():
     os.makedirs(os.path.dirname(cfg["db_path"]) or ".", exist_ok=True)
     db = Db(cfg["db_path"])
     tariffs = Tariffs(cfg, db)
-    compare.parse_window(cfg["ev"]["shift_window"], "ev.shift_window")  # Konfigurationsfehler früh melden
-    compare.parse_window(cfg["dhw"]["window"], "dhw.window")
+    try:  # Konfigurationsfehler laut melden, aber Collector und Dashboard trotzdem starten
+        compare.parse_window(cfg["ev"]["shift_window"], "ev.shift_window")
+        compare.parse_window(cfg["dhw"]["window"], "dhw.window")
+    except ValueError as e:
+        logging.getLogger("config").error("KONFIGURATIONSFEHLER: %s – Dashboard zeigt den Fehler, Daten werden weiter gesammelt", e)
 
     jobs = [
         # Leistungssensoren (z. B. evcc_grid_power) alle 30 s abtasten und zu kWh integrieren
