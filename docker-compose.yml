@@ -10,6 +10,6 @@ services:
       - ./data:/data
     extra_hosts:
       - "host.docker.internal:host-gateway"
-    # environment:
-    #   TIBBER_TOKEN: "..."
-    #   HA_TOKEN: "..."
+    environment:                 # Geheimnisse kommen aus .env (nicht im Git), nicht aus der config.yaml
+      HA_TOKEN: ${HA_TOKEN:-}
+      TIBBER_TOKEN: ${TIBBER_TOKEN:-}

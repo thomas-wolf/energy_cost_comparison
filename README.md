@@ -38,6 +38,10 @@ Kalibrierung: Tibber-Preis ≈ (1 + MwSt) × Börsenpreis + Aufschlag. Der Aufsc
 
 Ohne Tibber-Vertrag liefert die API keine Preise. Dann gilt `tibber.offset_ct_gross` aus der Config (Stichproben vom 28.11.2026 ergaben 15,3 ct brutto). Nachprüfen mit Preisen von der Tibber-Webseite/-App: `docker compose exec tarifvergleich python -m tarifvergleich.calib 2026-11-28 16:00=39.42 17:30=42.90`. Netzentgelte und Abgaben ändern sich meist zum Jahreswechsel – dann neu prüfen.
 
+## Zugangsdaten & Wiederherstellung
+
+Token gehören nicht in die `config.yaml`, sondern in eine `.env` neben der `docker-compose.yml` (siehe `.env.example`, steht in `.gitignore`). Die `config.yaml` enthält dann nur Entitäten und Preise und kann ohne Geheimnisse gesichert werden. Der einzige echte Zugangswert ist der Home-Assistant-Token; geht er verloren, erzeugt man in HA einfach einen neuen. Die Datenbank in `data/` ist nicht kritisch: Verbrauch (HA-Statistik) und Börsenpreise werden beim Start per Backfill neu geholt. Verloren gehen nur Livewerte ohne HA-Historie (Heizstab-Kanäle).
+
 ## Szenarien
 
 - **Octopus (Ist)** und **Tibber (gleicher Verbrauch)**: konservativ, ohne Verhaltensänderung.
