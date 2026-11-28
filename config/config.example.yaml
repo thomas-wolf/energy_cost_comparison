@@ -84,7 +84,8 @@ channels:
     entity: sensor.verbrauch_wp_ww
     kind: daily
   # Solarerzeugung (für die Solarumlage): kumulativer Erzeugungszähler des Wechselrichters (mit Backfill rückwärts)
-  pv_production: {source: ha, entity: sensor.solaredge_i1_ac_energy}
+  # history_start: ab wann die HA-Statistik zurückgeholt wird (für den Jahresvergleich im Tab "Solar"; Standard: start_date)
+  pv_production: {source: ha, entity: sensor.solaredge_i1_ac_energy, history_start: "2022-01-01"}
   # Alternative ohne Zähler: Momentanleistung, wird erst ab Start des Containers integriert
   # pv_production:
   #   source: ha

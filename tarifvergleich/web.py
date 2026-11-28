@@ -38,6 +38,10 @@ def create_app(cfg, db, tariffs, runner=None):
         res = compare.compute(cfg, db, tariffs, _d(request.args.get("from")), _d(request.args.get("to")))
         return jsonify(res)
 
+    @app.get("/api/solar-years")
+    def api_solar_years():
+        return jsonify(compare.solar_years(cfg, db, tariffs))
+
     @app.get("/api/status")
     def api_status():
         return jsonify(compare.status(cfg, db, tariffs, tuple(runner.jobs) if runner else ()))

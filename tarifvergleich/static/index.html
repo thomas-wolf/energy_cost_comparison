@@ -22,6 +22,12 @@
 </header>
 
 <main>
+  <nav class="tabs" role="tablist">
+    <button role="tab" data-tab="compare" class="on" aria-selected="true">Tarifvergleich</button>
+    <button role="tab" data-tab="solar" aria-selected="false">Solar</button>
+  </nav>
+
+  <div id="tab-compare">
   <section class="verdict" id="verdict" aria-live="polite"></section>
 
   <section class="cards" id="cards"></section>
@@ -62,18 +68,6 @@
     <div class="tablewrap"><table id="t-cons"></table></div>
   </section>
 
-  <section class="panel" id="solar-panel">
-    <h2>Solarumlage</h2>
-    <p class="hint">Autarkiegrad × Verbrauch je Kategorie: So viel Solarstrom steckt anteilig in Heizung, Warmwasser, Auto und Haus – und so viel Netzstrom bleibt zu bezahlen.</p>
-    <div class="warn" id="solar-missing" hidden><b>⚠</b><span>Noch keine PV-Daten. Der Kanal <code>pv_production</code> fehlt in der <code>config.yaml</code> oder hat noch nichts gesammelt (Job „meters“/„backfill“ unter „Datenstand &amp; Jobs“ prüfen). Beispiel: <code>pv_production: {source: ha, entity: sensor.solaredge_i1_ac_energy}</code></span></div>
-    <div class="controls" id="solar-controls">
-      <label>Zeitraum <select id="solar-month"></select></label>
-      <label><input type="checkbox" id="solar-value"> Solarstrom mit Einspeisevergütung bewerten</label>
-    </div>
-    <dl class="facts cols" id="solar-kpi"></dl>
-    <div class="tablewrap" id="solar-table"><table id="t-solar"></table></div>
-  </section>
-
   <section class="panel">
     <h2>Kennzahlen</h2>
     <dl class="facts cols" id="kpi"></dl>
@@ -90,6 +84,31 @@
       <li>Ein Winter ist eine Stichprobe: Preisspitzen und Windflauten schwanken von Jahr zu Jahr.</li>
     </ul>
   </section>
+  </div>
+
+  <div id="tab-solar" hidden>
+  <section class="panel" id="solar-panel">
+    <h2>Solarumlage</h2>
+    <p class="hint">Autarkiegrad × Verbrauch je Kategorie: So viel Solarstrom steckt anteilig in Heizung, Warmwasser, Auto und Haus – und so viel Netzstrom bleibt zu bezahlen.</p>
+    <div class="warn" id="solar-missing" hidden><b>⚠</b><span>Noch keine PV-Daten. Der Kanal <code>pv_production</code> fehlt in der <code>config.yaml</code> oder hat noch nichts gesammelt (Job „meters“/„backfill“ unter „Datenstand &amp; Jobs“ prüfen). Beispiel: <code>pv_production: {source: ha, entity: sensor.solaredge_i1_ac_energy}</code></span></div>
+    <div class="controls" id="solar-controls">
+      <label>Zeitraum <select id="solar-month"></select></label>
+      <label><input type="checkbox" id="solar-value"> Solarstrom mit Einspeisevergütung bewerten</label>
+    </div>
+    <dl class="facts cols" id="solar-kpi"></dl>
+    <div class="tablewrap" id="solar-table"><table id="t-solar"></table></div>
+  </section>
+
+  <section class="panel" id="years-panel">
+    <h2>Solarproduktion im Jahresvergleich</h2>
+    <p class="hint" id="years-hint">Erzeugung aus dem Kanal <code>pv_production</code>.</p>
+    <div class="grid2">
+      <div><h3>Je Monat</h3><div class="chart"><canvas id="c-years-month"></canvas></div></div>
+      <div><h3>Kumuliert im Jahresverlauf</h3><div class="chart"><canvas id="c-years-cum"></canvas></div></div>
+    </div>
+    <div class="tablewrap"><table id="t-years"></table></div>
+  </section>
+  </div>
 
   <details class="panel" id="status-box">
     <summary>Datenstand &amp; Jobs</summary>

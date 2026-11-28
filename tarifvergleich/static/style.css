@@ -104,3 +104,8 @@ tr.total td { border-top: 2px solid var(--border, currentColor); }
 .controls select { margin-left: 4px; }
 tr.focus td { background: color-mix(in srgb, var(--s1, #2a78e4) 10%, transparent); font-weight: 600; }
 .facts .focus { grid-column: 1 / -1; }
+
+.tabs { display: flex; gap: 6px; margin: 4px 0 14px; border-bottom: 1px solid var(--border, rgba(127,127,127,.3)); }
+.tabs button { background: none; border: 0; border-bottom: 3px solid transparent; padding: 8px 14px; font: inherit; font-weight: 600; color: var(--text-secondary); cursor: pointer; }
+.tabs button.on { color: var(--text-primary, inherit); border-bottom-color: var(--s1); }
+body.tab-solar #controls { display: none; }

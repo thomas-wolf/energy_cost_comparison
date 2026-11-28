@@ -251,6 +251,37 @@ function renderSolar(d) {
   draw();
 }
 
+/* ---------- Solar: Jahresvergleich ---------- */
+const MONTHS = ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"];
+async function loadYears() {
+  const panel = $("#years-panel");
+  let d;
+  try { d = await (await fetch("/api/solar-years")).json(); } catch (_) { return; }
+  if (!d.has_pv) { panel.hidden = true; return; }
+  panel.hidden = false;
+  const ys = Object.keys(d.years), recent = ys.slice(-4);
+  const clr = (y) => cssv(["--s1", "--s3", "--s4", "--s2"][recent.length - 1 - recent.indexOf(y)]);
+  const col = (y) => (recent.includes(y) ? clr(y) : cssv("--text-secondary"));
+  $("#years-hint").textContent = `Daten von ${dDE(d.first)} bis ${dDE(d.last)}. Unvollständige Monate sind in der Tabelle mit * markiert. Frühere Jahre: in der Config beim Kanal history_start setzen.`;
+  charts.push(new Chart($("#c-years-month"), { type: "bar", data: { labels: MONTHS, datasets: ys.map((y) => ({
+      label: y, data: d.years[y].months.map((v, i) => (d.years[y].days[i] ? v : null)), backgroundColor: col(y), borderRadius: 3, borderSkipped: "bottom" })) },
+    options: { ...baseOptions({ y: { title: { display: true, text: "kWh", color: cssv("--text-secondary") } } }),
+      plugins: { legend: { labels: { color: cssv("--text-secondary"), usePointStyle: true, boxWidth: 8 } },
+        tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${nf(0).format(c.parsed.y)} kWh` } } } } }));
+  charts.push(new Chart($("#c-years-cum"), { type: "line", data: { labels: Array.from({ length: 366 }, (_, i) => i + 1), datasets: ys.map((y) => ({
+      label: y, data: d.years[y].cum, borderColor: col(y), backgroundColor: col(y), borderWidth: 2, pointRadius: 0, spanGaps: false, tension: 0.15 })) },
+    options: { ...baseOptions({ y: { title: { display: true, text: "kWh kumuliert", color: cssv("--text-secondary") } } }),
+      scales: { ...baseOptions().scales, y: { ...baseOptions().scales.y, title: { display: true, text: "kWh kumuliert", color: cssv("--text-secondary") } },
+        x: { ...baseOptions().scales.x, ticks: { color: cssv("--text-secondary"), maxRotation: 0, callback: (v) => { const m = [1, 32, 60, 91, 121, 152, 182, 213, 244, 274, 305, 335].indexOf(Number(v) + 1); return m >= 0 ? MONTHS[m] : ""; } } } },
+      plugins: { legend: { labels: { color: cssv("--text-secondary"), usePointStyle: true, boxWidth: 8 } },
+        tooltip: { callbacks: { title: (it) => `Tag ${it[0].label}`, label: (c) => `${c.dataset.label}: ${nf(0).format(c.parsed.y)} kWh` } } } } }));
+  const cell = (y, i) => { const Y = d.years[y]; return Y.days[i] ? `${nf(0).format(Y.months[i])}${Y.months_full[i] ? "" : "*"}` : "–"; };
+  $("#t-years").innerHTML = `<thead><tr><th>Monat</th>${ys.map((y) => `<th>${y}</th>`).join("")}</tr></thead><tbody>` +
+    MONTHS.map((m, i) => `<tr><td>${m}</td>${ys.map((y) => `<td>${cell(y, i)}</td>`).join("")}</tr>`).join("") +
+    `<tr class="total"><td><b>Summe</b></td>${ys.map((y) => `<td><b>${nf(0).format(d.years[y].total)}</b></td>`).join("")}</tr></tbody>` +
+    `<tfoot><tr><td colspan="${ys.length + 1}" class="hint">* Monat unvollständig. Kumulierte Kurve und Summe enden am letzten Datentag des Jahres (${ys.map((y) => `${y}: ${dDE(d.years[y].last_day)}`).join(", ")}).</td></tr></tfoot>`;
+}
+
 /* ---------- Status ---------- */
 async function loadStatus() {
   const s = await (await fetch("/api/status")).json();
@@ -300,8 +331,19 @@ document.querySelectorAll("[data-preset]").forEach((b) => (b.onclick = () => {
   load();
 }));
 $("#from").onchange = $("#to").onchange = load;
-matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => DATA && render(DATA));
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (DATA) { render(DATA); loadYears(); } });
 
-load();
+/* Tabs */
+function showTab(name) {
+  ["compare", "solar"].forEach((t) => { $("#tab-" + t).hidden = t !== name; });
+  document.querySelectorAll(".tabs button").forEach((b) => { const on = b.dataset.tab === name; b.classList.toggle("on", on); b.setAttribute("aria-selected", on); });
+  document.body.classList.toggle("tab-solar", name === "solar");
+  try { history.replaceState(null, "", "#" + name); } catch (_) {}
+  setTimeout(() => charts.forEach((c) => c.resize()), 0);
+}
+document.querySelectorAll(".tabs button").forEach((b) => (b.onclick = () => showTab(b.dataset.tab)));
+if (location.hash === "#solar") showTab("solar");
+
+load().then(loadYears);
 loadStatus();
-setInterval(() => { load(); }, 5 * 60 * 1000);
+setInterval(() => { load().then(loadYears); }, 5 * 60 * 1000);

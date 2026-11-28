@@ -12,6 +12,7 @@ teurem Preis; siehe battery.py), sofern config battery.enabled gesetzt ist.
 
 Nicht enthalten: Haushaltsgeräte, Heizbetrieb der Wärmepumpe.
 """
+import calendar
 import re
 import statistics
 from collections import defaultdict
@@ -524,3 +525,33 @@ def status(cfg, db, tariffs, runner_jobs=()):
         "calibration": cal, "calibration_used": tariffs._offset, "jobs": jobs, "warnings": warns,
         "now": fmt(int(datetime.now(tz).timestamp())),
     }
+
+
+def solar_years(cfg, db, tariffs):
+    """Solarerzeugung (Kanal pv_production) je Monat und Jahr sowie kumuliert über das Jahr."""
+    with db.conn() as c:
+        rows = c.execute("SELECT ts, kwh FROM energy WHERE channel='pv_production'").fetchall()
+    day = defaultdict(float)
+    for r in rows:
+        d = tariffs.local(r["ts"]).date()
+        day[d] += r["kwh"]
+    if not day:
+        return {"has_pv": False}
+    years = {}
+    for d, kwh in sorted(day.items()):
+        y = years.setdefault(d.year, {"months": [0.0] * 12, "days": [0] * 12, "cum": [None] * 366, "total": 0.0})
+        y["months"][d.month - 1] += kwh
+        y["days"][d.month - 1] += 1
+        y["total"] += kwh
+    for yr, y in years.items():
+        acc, last = 0.0, max(d for d in day if d.year == yr)
+        first = min(d for d in day if d.year == yr)
+        for i in range(first.timetuple().tm_yday - 1, last.timetuple().tm_yday):  # Kurve beginnt am ersten Datentag
+            dd = date.fromordinal(date(yr, 1, 1).toordinal() + i)
+            acc += day.get(dd, 0.0)
+            y["cum"][i] = acc
+        y["last_day"] = last.isoformat()
+        y["first_day"] = min(d for d in day if d.year == yr).isoformat()
+        y["days_total"] = sum(y["days"])
+        y["months_full"] = [y["days"][m] >= calendar.monthrange(yr, m + 1)[1] for m in range(12)]
+    return {"has_pv": True, "years": {str(k): v for k, v in sorted(years.items())}, "first": min(day).isoformat(), "last": max(day).isoformat()}

@@ -231,13 +231,15 @@ def backfill_ha(cfg, db):
         return "keine HA-Kanäle"
     tz = ZoneInfo(cfg["timezone"])
     url = cfg["home_assistant"]["url"].rstrip("/").replace("https://", "wss://").replace("http://", "ws://")
-    start = datetime.fromisoformat(str(cfg["start_date"])).replace(tzinfo=tz)
+    default_start = datetime.fromisoformat(str(cfg["start_date"])).replace(tzinfo=tz)
+    # Kanäle können einen früheren Start haben (history_start), z. B. für den Solar-Jahresvergleich
+    starts = {n: (datetime.fromisoformat(str(s["history_start"])).replace(tzinfo=tz) if s.get("history_start") else default_start)
+              for n, s in ha.items()}
     end = datetime.now(tz).replace(minute=0, second=0, microsecond=0)  # nur volle Stunden
     ids = sorted({s["entity"] for s in ha.values()})
-    power_ids = sorted({s["entity"] for s in ha.values() if s.get("kind") == "power"})
-    count_ids = [i for i in ids if i not in power_ids]
     inserted, msg_id = 0, [0]
-    with connect(f"{url}/api/websocket", open_timeout=15, max_size=64 * 1024 * 1024) as ws:
+    results, units = {}, {}  # results[start] = (res_count, res_power)
+    with connect(f"{url}/api/websocket", open_timeout=15, max_size=256 * 1024 * 1024) as ws:
         json.loads(ws.recv())  # auth_required
         ws.send(json.dumps({"type": "auth", "access_token": cfg["home_assistant"]["token"]}))
         if json.loads(ws.recv()).get("type") != "auth_ok":
@@ -247,7 +249,7 @@ def backfill_ha(cfg, db):
             msg_id[0] += 1
             ws.send(json.dumps({"id": msg_id[0], **payload}))
             while True:
-                m = json.loads(ws.recv(timeout=120))
+                m = json.loads(ws.recv(timeout=300))
                 if m.get("id") == msg_id[0]:
                     if not m.get("success", True):
                         raise RuntimeError(f"HA: {m.get('error')}")
@@ -255,17 +257,21 @@ def backfill_ha(cfg, db):
 
         meta = call({"type": "recorder/get_statistics_metadata", "statistic_ids": ids})
         units = {m["statistic_id"]: (m.get("statistics_unit_of_measurement") or "").lower() for m in meta}
-        common = {"start_time": start.isoformat(), "end_time": end.isoformat(), "period": "hour"}
-        res_count = call({"type": "recorder/statistics_during_period", "statistic_ids": count_ids,
-                          "types": ["change"], **common}) if count_ids else {}
-        res_power = call({"type": "recorder/statistics_during_period", "statistic_ids": power_ids,
-                          "types": ["mean"], **common}) if power_ids else {}
+        for st in sorted(set(starts.values())):
+            grp = {n: s for n, s in ha.items() if starts[n] == st}
+            gp = sorted({s["entity"] for s in grp.values() if s.get("kind") == "power"})
+            gc = sorted({s["entity"] for s in grp.values() if s.get("kind") != "power"})
+            common = {"start_time": st.isoformat(), "end_time": end.isoformat(), "period": "hour"}
+            results[st] = (
+                call({"type": "recorder/statistics_during_period", "statistic_ids": gc, "types": ["change"], **common}) if gc else {},
+                call({"type": "recorder/statistics_during_period", "statistic_ids": gp, "types": ["mean"], **common}) if gp else {})
 
     def to_ts(s):
         return int(s / 1000) if isinstance(s, (int, float)) else int(datetime.fromisoformat(s).timestamp())
 
     for name, spec in ha.items():
         eid, power = spec["entity"], spec.get("kind") == "power"
+        res_count, res_power = results[starts[name]]
         rows = (res_power if power else res_count).get(eid, [])
         unit = units.get(eid, "")
         f = float(spec.get("factor", 1.0)) * (UNIT_TO_KW.get(unit or "w", 0.001) if power else UNIT_TO_KWH.get(unit or "kwh", 1.0))

@@ -266,6 +266,20 @@ def test_solar_umlage_autarky_times_consumption():
     assert abs(sum(cats[k]["kwh"] for k in ("ev", "rest")) - cats["all"]["kwh"]) < 1e-6
 
 
+def test_solar_years_groups_by_year_and_month():
+    cfg, db, t = mkenv()
+    with db.conn() as c:
+        for yr in (2024, 2025):
+            for day in (1, 2):
+                ts = int(time.mktime((yr, 6, day, 12, 0, 0, 0, 0, 0)))
+                c.execute("INSERT INTO energy(ts,channel,kwh,res) VALUES (?,?,?,'h')", (ts, "pv_production", 10.0 * (yr - 2023)))
+    d = compare.solar_years(cfg, db, t)
+    assert list(d["years"]) == ["2024", "2025"]
+    assert abs(d["years"]["2024"]["months"][5] - 20.0) < 1e-9 and abs(d["years"]["2025"]["total"] - 40.0) < 1e-9
+    cum = d["years"]["2025"]["cum"]
+    assert cum[0] is None and cum[-1] is None and abs(max(x for x in cum if x is not None) - 40.0) < 1e-9
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):
