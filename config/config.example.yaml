@@ -83,14 +83,14 @@ channels:
     source: ha
     entity: sensor.verbrauch_wp_ww
     kind: daily
-  # Solarerzeugung (optional, für die Solarumlage). Entweder Leistung (W) ...
-  pv_production:
-    source: ha
-    entity: sensor.evcc_pv_power
-    kind: power
-    direction: positive
-  # ... oder, genauer und mit Rückwärts-Backfill, ein kumulativer Erzeugungszähler (kWh), z. B. vom Wechselrichter:
-  # pv_production: {source: ha, entity: sensor.solaredge_i1_ac_energy_kwh}
+  # Solarerzeugung (für die Solarumlage): kumulativer Erzeugungszähler des Wechselrichters (mit Backfill rückwärts)
+  pv_production: {source: ha, entity: sensor.solaredge_i1_ac_energy}
+  # Alternative ohne Zähler: Momentanleistung, wird erst ab Start des Containers integriert
+  # pv_production:
+  #   source: ha
+  #   entity: sensor.evcc_pv_power
+  #   kind: power
+  #   direction: positive
   # Heizung der Wärmepumpe (optional, für die Aufteilung "Kosten nach Verbraucher"); Tageszähler wie dhw.
   # Heizstab im Heizbetrieb (optional): heat_heater, gated wie dhw_heater mit dem passenden Wert des hpactivity-Sensors.
   heating:
