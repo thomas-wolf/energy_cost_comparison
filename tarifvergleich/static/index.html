@@ -15,6 +15,7 @@
   <form class="controls" id="controls" onsubmit="return false">
     <label>von <input type="date" id="from"></label>
     <label>bis <input type="date" id="to"></label>
+    <button type="button" data-preset="today">Heute</button>
     <button type="button" data-preset="all">Alles</button>
     <button type="button" data-preset="30">30 Tage</button>
     <button type="button" data-preset="month">Dieser Monat</button>
@@ -33,20 +34,20 @@
   <section class="cards" id="cards"></section>
 
   <section class="panel">
-    <h2>Kumulierte Kosten</h2>
-    <p class="hint">Inklusive anteiliger Grundgebühren (falls konfiguriert). Gestrichelt: optimiert (Auto-Laden und Warmwasser in die günstigsten Zeiten verschoben).</p>
+    <h2 id="cum-title">Kumulierte Kosten</h2>
+    <p class="hint" id="cum-hint">Inklusive anteiliger Grundgebühren (falls konfiguriert). Gestrichelt: optimiert (Auto-Laden und Warmwasser in die günstigsten Zeiten verschoben).</p>
     <div class="chart tall"><canvas id="c-cum"></canvas></div>
   </section>
 
   <section class="grid2">
     <div class="panel">
       <h2>Preis im Tagesverlauf</h2>
-      <p class="hint">ct/kWh brutto. Tibber: Mittelwert und mittlere 80 % der Viertelstunden (10.–90. Perzentil).</p>
+      <p class="hint" id="profile-hint">ct/kWh brutto. Tibber: Mittelwert und mittlere 80 % der Viertelstunden (10.–90. Perzentil).</p>
       <div class="chart"><canvas id="c-profile"></canvas></div>
-      <h3>Ø Netzbezug je Viertelstunde</h3>
+      <h3 id="load-title">Ø Netzbezug je Viertelstunde</h3>
       <div class="chart short"><canvas id="c-load"></canvas></div>
     </div>
-    <div class="panel">
+    <div class="panel only-range">
       <h2>Tagesergebnis</h2>
       <p class="hint" id="delta-hint">Tibber minus Octopus je Tag.</p>
       <div class="chart"><canvas id="c-delta"></canvas></div>
@@ -56,7 +57,7 @@
     </div>
   </section>
 
-  <section class="panel">
+  <section class="panel only-range">
     <h2>Monate</h2>
     <div class="chart"><canvas id="c-month"></canvas></div>
     <div class="tablewrap"><table id="t-month"></table></div>
@@ -115,7 +116,7 @@
     <div id="status"></div>
   </details>
 
-  <details class="panel">
+  <details class="panel only-range">
     <summary>Tabelle: Tage</summary>
     <div class="tablewrap tall-table"><table id="t-day"></table></div>
   </details>

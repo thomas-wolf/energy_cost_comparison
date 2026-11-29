@@ -38,6 +38,10 @@ Kalibrierung: Tibber-Preis ≈ (1 + MwSt) × Börsenpreis + Aufschlag. Der Aufsc
 
 Ohne Tibber-Vertrag liefert die API keine Preise. Dann gilt `tibber.offset_ct_gross` aus der Config (Stichproben vom 28.11.2026 ergaben 15,3 ct brutto). Nachprüfen mit Preisen von der Tibber-Webseite/-App: `docker compose exec tarifvergleich python -m tarifvergleich.calib 2026-11-28 16:00=39.42 17:30=42.90`. Netzentgelte und Abgaben ändern sich meist zum Jahreswechsel – dann neu prüfen.
 
+## Tagesansicht
+
+Der Button **Heute** (oder `/#heute`) und jeder Einzeltag im von/bis-Feld schalten das Dashboard in die Tagesansicht: Kosten im Tagesverlauf je Viertelstunde, Preise und Netzbezug des Tages sowie die Kosten nach Verbraucher. Elemente, die nur über mehrere Tage Sinn ergeben (Tagesdifferenz, Risiko, Monate, Tagestabelle), sind dann ausgeblendet. Beim laufenden Tag sind die optimierten Szenarien erst am Abend aussagekräftig, weil sie nur in schon vergangene Viertelstunden verschieben können.
+
 ## Tab „Solar“
 
 Enthält die Solarumlage und den **Jahresvergleich der Solarproduktion** (Monatssummen je Jahr, kumulierte Jahreskurven, Tabelle). Für Jahre vor `start_date` setzt du beim Kanal `pv_production` `history_start: "2022-01-01"` (Inbetriebnahme der Anlage); der Backfill holt dann nur für diesen Kanal die HA-Statistik ab dem Datum nach. Der Tab ist per `#solar` direkt aufrufbar.

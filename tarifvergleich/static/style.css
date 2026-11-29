@@ -109,3 +109,6 @@ tr.focus td { background: color-mix(in srgb, var(--s1, #2a78e4) 10%, transparent
 .tabs button { background: none; border: 0; border-bottom: 3px solid transparent; padding: 8px 14px; font: inherit; font-weight: 600; color: var(--text-secondary); cursor: pointer; }
 .tabs button.on { color: var(--text-primary, inherit); border-bottom-color: var(--s1); }
 body.tab-solar #controls { display: none; }
+
+body.day-mode .only-range { display: none; }
+body.day-mode #tab-compare .grid2:has(.only-range) { grid-template-columns: 1fr; }

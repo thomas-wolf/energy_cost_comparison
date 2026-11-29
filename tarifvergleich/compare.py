@@ -297,6 +297,7 @@ def compute(cfg, db, tariffs, d_from=None, d_to=None):
     zs = lambda: {"q": 0, "pv": 0.0, "exp": 0.0, "imp": 0.0, "ev": 0.0, "dhw": 0.0, "heat": 0.0,
                   "imp_o": 0.0, "imp_t": 0.0, "pv_fit": 0.0}
     sol = defaultdict(zs)
+    intra = []  # Viertelstundenreihe, nur für Einzeltage (Tagesansicht)
 
     for r in recs:
         imp, exp = r["imp"], r["exp"]
@@ -313,6 +314,7 @@ def compute(cfg, db, tariffs, d_from=None, d_to=None):
                 sav["bat"] += (imp - imp_t_bat[r["ts"]]) * r["pt"] / 100.0
                 sav["bat_o"] += (imp - imp_o_bat[r["ts"]]) * r["po"] / 100.0
         day, mon = r["loc"].date().isoformat(), r["loc"].strftime("%Y-%m")
+        intra.append((r, c))
         for acc in (tot, daily[day], monthly[mon]):
             for s in scen_ids:
                 acc[s] += c[s] / 100.0
@@ -353,6 +355,16 @@ def compute(cfg, db, tariffs, d_from=None, d_to=None):
     fee_o = float(cfg["octopus"]["base_fee_eur_month"]) * 12 / 365.0
     fee_t = float(cfg["tibber"]["base_fee_eur_month"]) * 12 / 365.0
     fee_of = lambda s, dq: (fee_o if s.startswith("octopus") else fee_t) * dq / 96.0
+
+    intraday = None
+    if intra and len({r["loc"].date() for r, _ in intra}) == 1:
+        acc_c = {s_: 0.0 for s_ in scen_ids}
+        intraday = []
+        for n, (r, c) in enumerate(intra, 1):
+            for s_ in scen_ids:
+                acc_c[s_] += c[s_] / 100.0
+            intraday.append({"t": r["loc"].strftime("%H:%M"), "octopus_ct": r["po"], "tibber_ct": r["pt"], "import_kwh": r["imp"],
+                             "cum": {s_: acc_c[s_] + fee_of(s_, n) for s_ in scen_ids}})
 
     labels = {"ev": ("Auto (Netzladung)", has_ev), "dhw": ("Warmwasser (WP + Heizstab)", has_dhw),
               "heat": ("Heizung (WP)", has_heat), "rest": ("Haushalt & Rest", True), "exp": ("Einspeisung (Gutschrift)", True)}
@@ -460,7 +472,7 @@ def compute(cfg, db, tariffs, d_from=None, d_to=None):
                   "to": (max(r["loc"].date() for r in recs).isoformat() if recs else None),
                   "days_equiv": days_equiv, "quarters": tot["q"]},
         "has_ev": has_ev, "has_dhw": has_dhw, "optimized": optimized,
-        "has_heat": has_heat, "consumers": consumers, "has_pv": has_pv, "solar": solar,
+        "has_heat": has_heat, "consumers": consumers, "has_pv": has_pv, "solar": solar, "intraday": intraday,
         "has_bat": bat_on,
         "battery": ({"capacity_kwh": float(bcfg["capacity_kwh"]), "usable_share": float(bcfg.get("usable_share", 0.9)),
                      "max_kw": float(bcfg.get("max_kw", 5.0)), "round_trip_eff": float(bcfg.get("round_trip_eff", 0.9)),

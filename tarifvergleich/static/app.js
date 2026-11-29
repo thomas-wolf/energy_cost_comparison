@@ -79,13 +79,18 @@ function render(d) {
   charts = [];
   DATA = d;
   const sc = d.scenarios, ids = SCEN.filter((s) => sc[s.id]);
+  const dayMode = !!d.range.from && d.range.from === d.range.to && !!d.intraday;
+  document.body.classList.toggle("day-mode", dayMode);
   if (!d.range.from) {
     $("#range-text").textContent = "Noch keine auswertbaren Daten";
     $("#verdict").innerHTML = '<div class="empty">Noch keine Verbrauchs- und Preisdaten vorhanden. Siehe „Datenstand &amp; Jobs“ unten.</div>';
     $("#cards").innerHTML = "";
     return;
   }
-  $("#range-text").textContent = `${dDE(d.range.from)} – ${dDE(d.range.to)} · ${nf(0).format(d.range.days_equiv)} Tage · ${nf(0).format(d.kpi.import_kwh)} kWh Netzbezug`;
+  const today = iso(new Date());
+  $("#range-text").textContent = dayMode
+    ? `${new Date(d.range.from + "T12:00:00").toLocaleDateString("de-DE", { weekday: "long", day: "2-digit", month: "2-digit", year: "numeric" })}${d.range.from === today ? " · bis " + d.intraday[d.intraday.length - 1].t + " Uhr" : ""} · ${nf(1).format(d.kpi.import_kwh)} kWh Netzbezug`
+    : `${dDE(d.range.from)} – ${dDE(d.range.to)} · ${nf(0).format(d.range.days_equiv)} Tage · ${nf(0).format(d.kpi.import_kwh)} kWh Netzbezug`;
   if (!$("#from").value) $("#from").placeholder = d.range.from;
 
   /* Fazit */
@@ -95,7 +100,7 @@ function render(d) {
   let html = `<span class="big">Tibber wäre ${word(main)} gewesen: ${signed(main.eur, eur0)} (${signed(main.pct ?? 0, (v) => nf(1).format(v) + " %")})</span>`;
   const what = [d.has_ev && "Auto-Laden in den günstigsten Nachtviertelstunden", d.has_dhw && "Warmwasser in der günstigsten Stunde", d.has_bat && "Batterie-Netzladung bei niedrigen Preisen"].filter(Boolean);
   html += dl.switch
-    ? `Verglichen mit deinem Octopus-Tarif heute – bei Tibber mit ${what.join(" und ")}.`
+    ? `Verglichen mit deinem Octopus-Tarif – bei Tibber mit ${what.join(" und ")}.`
     : "Verglichen mit deinem Octopus-Tarif, bei gleichem Verbrauch.";
   html += '<span class="more">';
   if (dl.asis) html += line(dl.asis, "Ohne Verhaltensänderung") + " · ";
@@ -114,25 +119,47 @@ function render(d) {
   }).join("");
 
   /* Kumuliert */
-  const fee = d.fee_per_day, cum = {};
-  ids.forEach((s) => {
-    let acc = 0;
-    cum[s.id] = d.daily.map((r) => (acc += r[s.id] + (s.id.startsWith("octopus") ? fee.octopus : fee.tibber) * r.days));
-  });
-  mk("#c-cum", { type: "line", data: { labels: d.daily.map((r) => dShort(r.key)), datasets: ids.map((s) => lineDs(s, cum[s.id])) },
-    options: { ...baseOptions({ y: { title: { display: true, text: "€ kumuliert", color: cssv("--text-secondary") } } }),
-      layout: { padding: { right: window.innerWidth < 620 ? 4 : 190 } },
-      plugins: { legend: { labels: { color: cssv("--text-secondary"), usePointStyle: true, boxWidth: 8 } },
-        tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${eur0(c.parsed.y)}` } } } } }, [endLabels]);
+  const fee = d.fee_per_day;
+  $("#cum-title").textContent = dayMode ? "Kosten im Tagesverlauf" : "Kumulierte Kosten";
+  $("#cum-hint").textContent = dayMode
+    ? "Kumuliert je Viertelstunde, inklusive anteiliger Grundgebühr. Gestrichelt: optimiert (Auto, Warmwasser und Batterie in die günstigsten Zeiten verschoben)." + (d.range.from === iso(new Date()) ? " Der laufende Tag ist unvollständig: die optimierten Szenarien können nur in schon vergangene Viertelstunden verschieben und sind daher erst am Tagesende aussagekräftig." : "")
+    : "Inklusive anteiliger Grundgebühren (falls konfiguriert). Gestrichelt: optimiert (Auto-Laden, Warmwasser und Batterie in die günstigsten Zeiten verschoben).";
+  if (dayMode) {
+    const it = d.intraday;
+    mk("#c-cum", { type: "line", data: { labels: it.map((r) => r.t), datasets: ids.map((s) => lineDs(s, it.map((r) => r.cum[s.id]))) },
+      options: { ...baseOptions({ y: { title: { display: true, text: "€ kumuliert", color: cssv("--text-secondary") } } }),
+        layout: { padding: { right: window.innerWidth < 620 ? 4 : 190 } },
+        scales: { ...baseOptions().scales, y: { ...baseOptions().scales.y, title: { display: true, text: "€ kumuliert", color: cssv("--text-secondary") } },
+          x: { ...baseOptions().scales.x, ticks: { color: cssv("--text-secondary"), maxRotation: 0, callback: (v, i) => (i % 8 === 0 ? it[i].t : "") } } },
+        plugins: { legend: { labels: { color: cssv("--text-secondary"), usePointStyle: true, boxWidth: 8 } },
+          tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${eur2(c.parsed.y)}` } } } } }, [endLabels]);
+  } else {
+    const cum = {};
+    ids.forEach((s) => {
+      let acc = 0;
+      cum[s.id] = d.daily.map((r) => (acc += r[s.id] + (s.id.startsWith("octopus") ? fee.octopus : fee.tibber) * r.days));
+    });
+    mk("#c-cum", { type: "line", data: { labels: d.daily.map((r) => dShort(r.key)), datasets: ids.map((s) => lineDs(s, cum[s.id])) },
+      options: { ...baseOptions({ y: { title: { display: true, text: "€ kumuliert", color: cssv("--text-secondary") } } }),
+        layout: { padding: { right: window.innerWidth < 620 ? 4 : 190 } },
+        plugins: { legend: { labels: { color: cssv("--text-secondary"), usePointStyle: true, boxWidth: 8 } },
+          tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${eur0(c.parsed.y)}` } } } } }, [endLabels]);
+  }
 
   /* Preisprofil */
-  const p = d.profile;
+  const p = dayMode
+    ? d.intraday.map((r) => ({ t: r.t, octopus: r.octopus_ct, tibber_avg: r.tibber_ct, import_kwh_avg: r.import_kwh }))
+    : d.profile;
   const tb = SCEN[1], oc = SCEN[0];
+  $("#profile-hint").textContent = dayMode ? "ct/kWh brutto je Viertelstunde (Tibber aus Börsenpreis + Aufschlag modelliert)."
+    : "ct/kWh brutto. Tibber: Mittelwert und mittlere 80 % der Viertelstunden (10.–90. Perzentil).";
+  $("#load-title").textContent = dayMode ? "Netzbezug je Viertelstunde" : "Ø Netzbezug je Viertelstunde";
   mk("#c-profile", { type: "line", data: { labels: p.map((r) => r.t), datasets: [
       { ...lineDs(oc, p.map((r) => r.octopus), "Octopus"), stepped: true },
-      lineDs(tb, p.map((r) => r.tibber_avg), "Tibber Ø"),
-      { label: "Tibber 10.–90. Perzentil", data: p.map((r) => r.tibber_p90), borderColor: cssv("--s2"), borderWidth: 1, borderDash: [2, 3], pointRadius: 0, fill: "+1", backgroundColor: cssv("--s2") + "26" },
-      { label: "Tibber P10", data: p.map((r) => r.tibber_p10), borderColor: cssv("--s2"), borderWidth: 1, borderDash: [2, 3], pointRadius: 0, fill: false },
+      lineDs(tb, p.map((r) => r.tibber_avg), dayMode ? "Tibber" : "Tibber Ø"),
+      ...(dayMode ? [] : [
+        { label: "Tibber 10.–90. Perzentil", data: p.map((r) => r.tibber_p90), borderColor: cssv("--s2"), borderWidth: 1, borderDash: [2, 3], pointRadius: 0, fill: "+1", backgroundColor: cssv("--s2") + "26" },
+        { label: "Tibber P10", data: p.map((r) => r.tibber_p10), borderColor: cssv("--s2"), borderWidth: 1, borderDash: [2, 3], pointRadius: 0, fill: false }]),
     ] },
     options: { ...baseOptions({ y: { title: { display: true, text: "ct/kWh", color: cssv("--text-secondary") } } }),
       scales: { ...baseOptions().scales, x: { ...baseOptions().scales.x, ticks: { color: cssv("--text-secondary"), maxRotation: 0, callback: (v, i) => (i % 8 === 0 ? p[i].t : "") } } },
@@ -140,17 +167,17 @@ function render(d) {
         tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${nf(1).format(c.parsed.y)} ct` } } } } });
 
   mk("#c-load", { type: "bar", data: { labels: p.map((r) => r.t), datasets: [
-      { label: "Ø Netzbezug", data: p.map((r) => r.import_kwh_avg), backgroundColor: cssv("--s1"), borderRadius: 3, borderSkipped: "bottom", barPercentage: 0.9, categoryPercentage: 1 } ] },
+      { label: dayMode ? "Netzbezug" : "Ø Netzbezug", data: p.map((r) => r.import_kwh_avg), backgroundColor: cssv("--s1"), borderRadius: 3, borderSkipped: "bottom", barPercentage: 0.9, categoryPercentage: 1 } ] },
     options: { ...baseOptions({ y: { title: { display: true, text: "kWh", color: cssv("--text-secondary") } } }),
       scales: { ...baseOptions().scales, y: { ...baseOptions().scales.y, title: { display: true, text: "kWh", color: cssv("--text-secondary") } },
         x: { ...baseOptions().scales.x, ticks: { color: cssv("--text-secondary"), maxRotation: 0, callback: (v, i) => (i % 8 === 0 ? p[i].t : "") } } },
-      plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => `Ø ${nf(2).format(c.parsed.y)} kWh` } } } } });
+      plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => `${dayMode ? "" : "Ø "}${nf(2).format(c.parsed.y)} kWh` } } } } });
 
   /* Tagesdifferenz */
   const a = d.optimized ? "tibber_ev" : "tibber";
   const dd = d.daily.map((r) => r[a] - r.octopus + (fee.tibber - fee.octopus) * r.days);
   $("#delta-hint").textContent = `${sc[a].label} minus Octopus (Ist) je Tag (inkl. Grundgebühr-Differenz).`;
-  mk("#c-delta", { type: "bar", data: { labels: d.daily.map((r) => dShort(r.key)), datasets: [
+  if (!dayMode) mk("#c-delta", { type: "bar", data: { labels: d.daily.map((r) => dShort(r.key)), datasets: [
       { label: "Differenz", data: dd, backgroundColor: dd.map((v) => (v < 0 ? cssv("--pole-a") : cssv("--pole-b"))), borderRadius: 3, borderSkipped: "start", barPercentage: 0.85, categoryPercentage: 1 } ] },
     options: { ...baseOptions({ y: { title: { display: true, text: "€ pro Tag", color: cssv("--text-secondary") } } }),
       plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => (c.parsed.y < 0 ? "Tibber günstiger um " : "Tibber teurer um ") + eur2(Math.abs(c.parsed.y)) } } } } });
@@ -170,7 +197,7 @@ function render(d) {
 
   /* Monate */
   const m = d.monthly;
-  mk("#c-month", { type: "bar", data: { labels: m.map((r) => mDE(r.key)), datasets: ids.map((s) => ({
+  if (!dayMode) mk("#c-month", { type: "bar", data: { labels: m.map((r) => mDE(r.key)), datasets: ids.map((s) => ({
       label: s.short, data: m.map((r) => r[s.id]), backgroundColor: cssv(s.v), borderRadius: 4, borderSkipped: "bottom" })) },
     options: { ...baseOptions({ y: { title: { display: true, text: "€ pro Monat", color: cssv("--text-secondary") } } }),
       plugins: { legend: { labels: { color: cssv("--text-secondary"), usePointStyle: true, boxWidth: 8 } }, tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${eur0(c.parsed.y)}` } } } } });
@@ -322,9 +349,10 @@ async function load() {
     $("#verdict").innerHTML = `<div class="empty err">Fehler beim Laden: ${e.message}</div>`;
   }
 }
-const iso = (d) => d.toISOString().slice(0, 10);
+const iso = (d) => d.toLocaleDateString("sv-SE"); // lokales Datum YYYY-MM-DD (nicht UTC)
 document.querySelectorAll("[data-preset]").forEach((b) => (b.onclick = () => {
   const t = new Date(), p = b.dataset.preset;
+  if (p === "today") { $("#from").value = $("#to").value = iso(t); }
   if (p === "all") { $("#from").value = ""; $("#to").value = ""; }
   if (p === "30") { $("#to").value = iso(t); $("#from").value = iso(new Date(t - 29 * 864e5)); }
   if (p === "month") { $("#from").value = iso(new Date(t.getFullYear(), t.getMonth(), 2)).slice(0, 8) + "01"; $("#to").value = iso(t); }
@@ -344,6 +372,7 @@ function showTab(name) {
 document.querySelectorAll(".tabs button").forEach((b) => (b.onclick = () => showTab(b.dataset.tab)));
 if (location.hash === "#solar") showTab("solar");
 
+if (location.hash === "#heute") $("#from").value = $("#to").value = iso(new Date());
 load().then(loadYears);
 loadStatus();
 setInterval(() => { load().then(loadYears); }, 5 * 60 * 1000);
