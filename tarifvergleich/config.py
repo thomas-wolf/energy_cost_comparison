@@ -59,8 +59,8 @@ DEFAULTS = {
         "capacity_kwh": 12.0,        # Nennkapazität
         "usable_share": 0.9,         # nutzbarer Anteil (Reserve, Entladetiefe)
         "max_kw": 5.0,               # max. Lade-/Entladeleistung
-        "round_trip_eff": 0.90,      # Wirkungsgrad Laden + Entladen zusammen
-        "wear_ct_per_kwh": 3.0,      # Verschleißkosten je entladener kWh (Zyklus lohnt nur, wenn die Spanne sie deckt)
+        "round_trip_eff": 1.0,       # Wirkungsgrad Laden + Entladen zusammen (1.0 = verlustfrei; realistisch ca. 0.90)
+        "wear_ct_per_kwh": 0.0,      # Verschleißkosten je entladener kWh (0 = ignoriert; realistisch ca. 3)
         # Tage mit viel Einspeisung: PV füllt die Batterie ohnehin, die Kapazität für Netzladung sinkt um die Tageseinspeisung.
         "pv_reduces_capacity": True,
     },

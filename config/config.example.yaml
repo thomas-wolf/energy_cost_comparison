@@ -43,8 +43,8 @@ battery:                              # Batterie-Arbitrage in den optimierten Sz
   capacity_kwh: 12.0
   usable_share: 0.9                   # nutzbarer Anteil der Kapazität
   max_kw: 5.0                         # max. Lade-/Entladeleistung (Wechselrichter-Limit)
-  round_trip_eff: 0.90                # Wirkungsgrad Laden + Entladen zusammen
-  wear_ct_per_kwh: 3.0                # Verschleißkosten je entladener kWh
+  round_trip_eff: 1.0                 # Wirkungsgrad Laden + Entladen zusammen; 1.0 = Verluste ignoriert (realistisch ca. 0.90)
+  wear_ct_per_kwh: 0.0                # Verschleißkosten je entladener kWh; 0 = Abnutzung ignoriert (realistisch ca. 3)
   pv_reduces_capacity: true           # Tage mit PV-Überschuss: Batterie ist ohnehin voll -> weniger Netzladung
 
 home_assistant:

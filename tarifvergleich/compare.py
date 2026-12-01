@@ -237,8 +237,8 @@ def compute(cfg, db, tariffs, d_from=None, d_to=None):
                 p_in = statistics.fmean(r[price_key] for r in h)
                 p_out = sum(i * r[price_key] for i, r in zip(imps, h)) / tot if tot > 0 else p_in
                 hp.append((p_in, p_out, tot))
-            delta, _ = battery.plan_day(hp, free, bcfg.get("max_kw", 5.0), bcfg.get("round_trip_eff", 0.9),
-                                        bcfg.get("wear_ct_per_kwh", 3.0))
+            delta, _ = battery.plan_day(hp, free, bcfg.get("max_kw", 5.0), bcfg.get("round_trip_eff", 1.0),
+                                        bcfg.get("wear_ct_per_kwh", 0.0))
             for h, d, (_, _, tot) in zip(hrs, delta, hp):
                 if d > 1e-9:
                     for r in h:
@@ -475,8 +475,8 @@ def compute(cfg, db, tariffs, d_from=None, d_to=None):
         "has_heat": has_heat, "consumers": consumers, "has_pv": has_pv, "solar": solar, "intraday": intraday,
         "has_bat": bat_on,
         "battery": ({"capacity_kwh": float(bcfg["capacity_kwh"]), "usable_share": float(bcfg.get("usable_share", 0.9)),
-                     "max_kw": float(bcfg.get("max_kw", 5.0)), "round_trip_eff": float(bcfg.get("round_trip_eff", 0.9)),
-                     "wear_ct_per_kwh": float(bcfg.get("wear_ct_per_kwh", 3.0))} if bat_on else None),
+                     "max_kw": float(bcfg.get("max_kw", 5.0)), "round_trip_eff": float(bcfg.get("round_trip_eff", 1.0)),
+                     "wear_ct_per_kwh": float(bcfg.get("wear_ct_per_kwh", 0.0))} if bat_on else None),
         "breakdown": {"ev_eur": sav["ev"], "dhw_eur": sav["dhw"], "bat_eur": sav["bat"], "bat_octopus_eur": sav["bat_o"]},
         "dhw_profile": {"shares": dhw_profile, "source": dhw_profile_src},
         "scenarios": scenarios, "deltas": deltas,
