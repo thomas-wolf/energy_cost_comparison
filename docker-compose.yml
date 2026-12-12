@@ -13,3 +13,4 @@ services:
     environment:                 # Geheimnisse kommen aus .env (nicht im Git), nicht aus der config.yaml
       HA_TOKEN: ${HA_TOKEN:-}
       TIBBER_TOKEN: ${TIBBER_TOKEN:-}
+      SOLAREDGE_API_KEY: ${SOLAREDGE_API_KEY:-}
