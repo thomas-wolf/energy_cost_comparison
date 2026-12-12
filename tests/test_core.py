@@ -264,6 +264,11 @@ def test_solar_umlage_autarky_times_consumption():
     cats = {c["id"]: c for c in tot["cats"]}
     assert abs(cats["ev"]["solar_kwh"] - 9.6 * 0.25) < 1e-6 and abs(cats["ev"]["kwh"] - 9.6) < 1e-6
     assert abs(sum(cats[k]["kwh"] for k in ("ev", "rest")) - cats["all"]["kwh"]) < 1e-6
+    # Überleitung: Netzkosten - Einspeisung + Grundgebühr = Gesamtkosten des Tarifvergleichs
+    rc = tot["recon"]
+    assert abs(rc["total_octopus_eur"] - d["scenarios"]["octopus"]["total_eur"]) < 1e-9
+    assert abs(rc["total_tibber_eur"] - d["scenarios"]["tibber"]["total_eur"]) < 1e-9
+    assert abs(cats["all"]["cost_octopus_eur"] - rc["grid_octopus_eur"]) < 1e-9
 
 
 def test_solar_years_groups_by_year_and_month():

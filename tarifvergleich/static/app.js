@@ -271,7 +271,12 @@ function renderSolar(d) {
     }
     const cost = (c, t) => c[`cost_${t}_eur`] + (withVal ? c[`solar_value_${t}_eur`] : 0);
     $("#t-solar").innerHTML = `<thead><tr><th>Kategorie</th><th>Verbrauch</th><th>Solaranteil</th><th>Netzanteil</th><th>Kosten Octopus</th><th>Kosten Tibber</th><th>€ je kWh (Octopus / Tibber)</th></tr></thead><tbody>` +
-      m.cats.map((c) => `<tr${c.id === "all" ? ' class="total"' : c.id === "heat" ? ' class="focus"' : ""}><td>${c.id === "all" ? "<b>Gesamt</b>" : c.label}</td><td>${nf(0).format(c.kwh)} kWh</td><td>${nf(0).format(c.solar_kwh)} kWh</td><td>${nf(0).format(c.grid_kwh)} kWh</td><td>${eur2(cost(c, "octopus"))}</td><td>${eur2(cost(c, "tibber"))}</td><td>${c.kwh > 0 ? `${nf(3).format(cost(c, "octopus") / c.kwh)} / ${nf(3).format(cost(c, "tibber") / c.kwh)}` : "–"}</td></tr>`).join("") + "</tbody>";
+      m.cats.map((c) => `<tr${c.id === "all" ? ' class="total"' : c.id === "heat" ? ' class="focus"' : ""}><td>${c.id === "all" ? "<b>Gesamt</b>" : c.label}</td><td>${nf(0).format(c.kwh)} kWh</td><td>${nf(0).format(c.solar_kwh)} kWh</td><td>${nf(0).format(c.grid_kwh)} kWh</td><td>${eur2(cost(c, "octopus"))}</td><td>${eur2(cost(c, "tibber"))}</td><td>${c.kwh > 0 ? `${nf(3).format(cost(c, "octopus") / c.kwh)} / ${nf(3).format(cost(c, "tibber") / c.kwh)}` : "–"}</td></tr>`).join("") +
+      (() => { if (withVal) return `<tr><td colspan="7" class="hint">Mit bewertetem Solarstrom (Opportunitätswert) lässt sich die Summe nicht mit dem Tab „Tarifvergleich“ abgleichen – Häkchen entfernen für die Überleitung.</td></tr>`; const r = m.recon;
+        const row = (l, o, t, cls = "") => `<tr class="${cls}"><td colspan="4">${l}</td><td>${eur2(o)}</td><td>${eur2(t)}</td><td></td></tr>`;
+        return row("− Einspeisevergütung (tatsächlich eingespeist)", -r.credit_octopus_eur, -r.credit_tibber_eur) +
+          row("+ Grundgebühr", r.fee_octopus_eur, r.fee_tibber_eur) +
+          row("<b>= Gesamtkosten (wie im Tab „Tarifvergleich“, Tibber ohne Optimierung)</b>", r.total_octopus_eur, r.total_tibber_eur, "total"); })() + "</tbody>";
   };
   sel.onchange = draw;
   $("#solar-value").onchange = draw;

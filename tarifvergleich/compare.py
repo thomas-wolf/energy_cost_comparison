@@ -295,7 +295,7 @@ def compute(cfg, db, tariffs, d_from=None, d_to=None):
     oct_max = max(tariffs.oct_q)
     cons = {k: {"kwh": 0.0, "o": 0.0, "t": 0.0} for k in ("ev", "dhw", "heat", "rest", "exp")}
     zs = lambda: {"q": 0, "pv": 0.0, "exp": 0.0, "imp": 0.0, "ev": 0.0, "dhw": 0.0, "heat": 0.0,
-                  "imp_o": 0.0, "imp_t": 0.0, "pv_fit": 0.0}
+                  "imp_o": 0.0, "imp_t": 0.0, "pv_fit": 0.0, "exp_fit": 0.0}
     sol = defaultdict(zs)
     intra = []  # Viertelstundenreihe, nur für Einzeltage (Tagesansicht)
 
@@ -337,6 +337,7 @@ def compute(cfg, db, tariffs, d_from=None, d_to=None):
                 acc["imp_o"] += imp * r["po"]
                 acc["imp_t"] += imp * r["pt"]
                 acc["pv_fit"] += r["pv"] * r["fi_t"]
+                acc["exp_fit"] += exp * r["fi_t"]
         cons["exp"]["kwh"] += exp
         cons["exp"]["o"] -= exp * fi_o / 100.0
         cons["exp"]["t"] -= exp * r["fi_t"] / 100.0
@@ -400,7 +401,14 @@ def compute(cfg, db, tariffs, d_from=None, d_to=None):
             cats.append({"id": k, "label": label, "kwh": kwh, "solar_kwh": sol_k, "grid_kwh": grid_k,
                          "cost_octopus_eur": grid_k * p_o / 100.0, "cost_tibber_eur": grid_k * p_t / 100.0,
                          "solar_value_octopus_eur": sol_k * fi_o / 100.0, "solar_value_tibber_eur": sol_k * fit_t / 100.0})
-        return {"days": a["q"] / 96.0, "pv_kwh": a["pv"], "export_kwh": a["exp"], "self_kwh": self_kwh,
+        cred_o, cred_t = a["exp"] * fi_o / 100.0, a["exp_fit"] / 100.0
+        fee_o_m, fee_t_m = fee_of("octopus", a["q"]), fee_of("tibber", a["q"])
+        grid_o, grid_t = a["imp_o"] / 100.0, a["imp_t"] / 100.0
+        return {"days": a["q"] / 96.0, "pv_kwh": a["pv"],
+                "recon": {"grid_octopus_eur": grid_o, "grid_tibber_eur": grid_t,
+                          "credit_octopus_eur": cred_o, "credit_tibber_eur": cred_t,
+                          "fee_octopus_eur": fee_o_m, "fee_tibber_eur": fee_t_m,
+                          "total_octopus_eur": grid_o - cred_o + fee_o_m, "total_tibber_eur": grid_t - cred_t + fee_t_m}, "export_kwh": a["exp"], "self_kwh": self_kwh,
                 "import_kwh": a["imp"], "consumption_kwh": total, "autarky": aut,
                 "self_share_of_pv": self_kwh / a["pv"] if a["pv"] > 0 else None,
                 "price_octopus_ct": p_o, "price_tibber_ct": p_t, "feed_in_octopus_ct": fi_o, "feed_in_tibber_ct": fit_t,
