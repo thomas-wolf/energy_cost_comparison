@@ -317,6 +317,26 @@ def test_weather_in_normal_months():
     assert abs(w["hdd_pct"] - 18 * 30 / (14 * 30) * 100) < 1e-6  # 20-2 gegen 20-6 je Tag
 
 
+def test_monthly_csv_and_partial_month():
+    from datetime import date
+    from tarifvergleich import pvhistory
+    text = '"Messzeit","Energie (MWh)"\n"Juni 2021","0.10"\n"Juli 2021","0.16"\n"Dez. 2021","0.27"\n"März 2022","1.2"\n"Dez. 2022","0.18"\n'
+    rows = pvhistory.parse_monthly_csv(text)
+    assert rows[0] == ("2021-07", 160.0)  # erster Ertragsmonat (Inbetriebnahme, Juni) fällt weg
+    assert dict(rows)["2022-12"] == 180.0 and "2021-06" not in dict(rows)
+    assert pvhistory.parse_monthly_csv('"Messzeit","Erzeugung (MWh)"\n"1. Jan. 2021 00:00","3.3"\n') == []
+    day, synth = {}, set()
+    for yr, kwh in ((2021, 270.0), (2022, 180.0)):  # Monatswerte -> gleichmäßig auf 31 Tage
+        for i in range(1, 32):
+            day[date(yr, 12, i)] = kwh / 31
+            synth.add(date(yr, 12, i))
+    for i in range(1, 12):
+        day[date(2026, 12, i)] = 5.0  # 55 kWh in 11 Tagen
+    dec = compare._normal_months(day, date(2026, 12, 12), 1, synth=synth)[0]
+    assert dec["days"] == 11 and dec["n_years"] == 2 and dec["approx_years"] == 2
+    assert abs(dec["normal_kwh"] - (225.0 * 11 / 31)) < 1e-6
+
+
 def test_pvhistory_parsers():
     from tarifvergleich import pvhistory
     rows = pvhistory.parse_energy({"energy": {"unit": "Wh", "values": [

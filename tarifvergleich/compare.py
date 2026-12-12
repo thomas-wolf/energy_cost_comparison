@@ -548,7 +548,7 @@ def status(cfg, db, tariffs, runner_jobs=()):
     }
 
 
-def _daily_pv(db, tariffs, today):
+def _daily_pv(db, tariffs, today, synth=None):
     """Tageserträge: lange Historie (SolarEdge/CSV) hat Vorrang, die HA-Messwerte füllen fehlende Tage; heute gilt das Maximum."""
     day = {}
     with db.conn() as c:
@@ -562,6 +562,19 @@ def _daily_pv(db, tariffs, today):
             day[d] = kwh
         elif d == today:
             day[d] = max(day[d], kwh)
+    # Monatswerte (CSV) füllen nur Monate ohne jeden Tageswert, gleichmäßig auf die Tage verteilt; der laufende Monat bleibt außen vor
+    with db.conn() as c:
+        monthly = [(r["month"], r["kwh"]) for r in c.execute("SELECT month, kwh FROM pv_monthly")]
+    have = {(d.year, d.month) for d in day}
+    for key, kwh in monthly:
+        y, m = int(key[:4]), int(key[5:7])
+        if (y, m) in have or (y, m) >= (today.year, today.month):
+            continue
+        dim = calendar.monthrange(y, m)[1]
+        for i in range(1, dim + 1):
+            day[date(y, m, i)] = kwh / dim
+            if synth is not None:
+                synth.add(date(y, m, i))
     return day
 
 
@@ -585,7 +598,7 @@ def _weather_stats(wd, y, m, last):
             "hdd": sum(_hdd(wd[d][0]) for d in ds)}
 
 
-def _normal_months(day, today, n_months=13, wd=None):
+def _normal_months(day, today, n_months=13, wd=None, synth=frozenset()):
     """Ertrag je Monat im Vergleich zum Mittel derselben Tage in den anderen Jahren (laufender Monat: bis gestern)."""
     out = []
     y, m = today.year, today.month
@@ -597,16 +610,18 @@ def _normal_months(day, today, n_months=13, wd=None):
             have = sum(1 for d in days if d in day)
             if have >= 0.9 * len(days):
                 actual = sum(day.get(d, 0.0) for d in days)
-                prev = []
+                prev, approx = [], 0
                 for y2 in sorted({d.year for d in day} - {y}):
                     if last > calendar.monthrange(y2, m)[1]:
                         continue
                     ds = [date(y2, m, i) for i in range(1, last + 1)]
                     if all(d in day for d in ds):
                         prev.append(sum(day[d] for d in ds))
+                        if last < calendar.monthrange(y2, m)[1] and any(d in synth for d in ds):
+                            approx += 1  # Teilmonat aus einem Monatswert anteilig geschätzt
                 row = {"key": f"{y}-{m:02d}", "year": y, "month": m, "days": last, "complete": last == dim,
                        "actual_kwh": actual, "n_years": len(prev), "normal_kwh": None, "min_kwh": None, "max_kwh": None,
-                       "pct": None, "diff_kwh": None}
+                       "pct": None, "diff_kwh": None, "approx_years": approx}
                 if wd:
                     cur_w = _weather_stats(wd, y, m, last)
                     others = [w for w in (_weather_stats(wd, y2, m, last) for y2 in sorted({d.year for d in wd} - {y})
@@ -634,7 +649,8 @@ def _normal_months(day, today, n_months=13, wd=None):
 def solar_years(cfg, db, tariffs):
     """Solarerzeugung (Kanal pv_production und PV-Historie) je Monat und Jahr, kumuliert, sowie Vergleich mit dem Normalertrag."""
     today = tariffs.local(int(time.time())).date()
-    day = _daily_pv(db, tariffs, today)
+    synth = set()
+    day = _daily_pv(db, tariffs, today, synth)
     if not day:
         return {"has_pv": False}
     years = {}
@@ -655,4 +671,4 @@ def solar_years(cfg, db, tariffs):
         y["days_total"] = sum(y["days"])
         y["months_full"] = [y["days"][m] >= calendar.monthrange(yr, m + 1)[1] for m in range(12)]
     return {"has_pv": True, "years": {str(k): v for k, v in sorted(years.items())}, "first": min(day).isoformat(),
-            "last": max(day).isoformat(), "normal": _normal_months(day, today, wd=_weather_days(db))}
+            "last": max(day).isoformat(), "normal": _normal_months(day, today, wd=_weather_days(db), synth=synth)}

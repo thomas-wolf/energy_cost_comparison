@@ -299,6 +299,7 @@ function renderNormal(d) {
   const hasW = rows.some((r) => r.weather);
   $("#normal-hint").textContent = "Ertrag im Monat gegenüber dem Mittel derselben Tage in den anderen Jahren. Der laufende Monat wird nur bis gestern verglichen. Der Wert in Euro nimmt an, dass der fehlende Solarstrom stattdessen zum Ø-Netzpreis des gewählten Zeitraums bezogen wurde." + (hasW ? " Wetter: Open-Meteo, Heizgradtage nach Gt 20/15." : "");
   const cur = rows[rows.length - 1], loss = -cur.diff_kwh;
+  if (cur.approx_years) $("#normal-hint").textContent += ` Für ${cur.approx_years} Vorjahr${cur.approx_years > 1 ? "e" : ""} liegen nur Monatswerte vor; der Teilmonat ist dort anteilig nach Tagen geschätzt.`;
   const word = cur.pct < 100 ? "unter" : "über";
   $("#normal-hero").innerHTML = `<span class="big">${mDE(cur.key)}${cur.complete ? "" : " (bis " + cur.days + ".)"}: ${nf(0).format(cur.pct)} % des üblichen Ertrags</span>` +
     `${nf(0).format(cur.actual_kwh)} kWh statt Ø ${nf(0).format(cur.normal_kwh)} kWh (${cur.n_years} Vorjahr${cur.n_years > 1 ? "e" : ""}, Spanne ${nf(0).format(cur.min_kwh)}–${nf(0).format(cur.max_kwh)} kWh) – ${nf(0).format(Math.abs(loss))} kWh ${word} dem Normalwert` +

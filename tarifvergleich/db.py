@@ -20,6 +20,8 @@ CREATE TABLE IF NOT EXISTS weather_daily(            -- Tageswetter (Open-Meteo)
     day TEXT PRIMARY KEY, temp_mean REAL, sun_h REAL);
 CREATE TABLE IF NOT EXISTS pv_daily(                -- lange Erzeugungshistorie (SolarEdge-API oder CSV), Tageswerte
     day TEXT PRIMARY KEY, kwh REAL NOT NULL, source TEXT);
+CREATE TABLE IF NOT EXISTS pv_monthly(              -- Erzeugungshistorie als Monatswerte (CSV-Export des Portals)
+    month TEXT PRIMARY KEY, kwh REAL NOT NULL, source TEXT);
 """
 
 
