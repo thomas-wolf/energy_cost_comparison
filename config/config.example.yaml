@@ -113,14 +113,7 @@ channels:
     gate: {entity: sensor.boiler_hpactivity, not_equals: "Hot Water"}
 
 # --- Normalertrag: Vergleich des Solarertrags mit dem üblichen Ertrag desselben Monats ---
-# Home Assistant hat meist nur wenige Jahre Historie; SolarEdge liefert alles seit Inbetriebnahme.
-# ACHTUNG: SolarEdge hat die V1-API (API-Key) am 3.11.2026 abgeschaltet. Der Abruf per api_key
-# funktioniert nicht mehr, die neue V2-API (OAuth, Client-ID/Secret) ist hier NICHT umgesetzt.
-# Empfohlen: einmaliger CSV-Export der Tageswerte aus dem Monitoring-Portal (Spalten: Datum;kWh).
-solaredge:
-  api_key: ""
-  site_id: ""
-  start_date: ""          # leer = ab Inbetriebnahme (dataPeriod)
+# Home Assistant hat meist nur wenige Jahre Historie. Ältere Jahre kommen aus einem CSV-Export des Portals.
 # pv_history_csv: /data/solaredge_monatswerte.csv   # auch Liste möglich; Monats- (Portal: 'Jan. 2021';MWh) oder Tageswerte
 # Datei in ./data legen (im Container /data). Monate ohne Tageswerte füllt sie gleichmäßig auf die Tage.
 # pv_history_unit: kWh    # oder Wh

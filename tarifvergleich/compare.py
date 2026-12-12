@@ -549,7 +549,7 @@ def status(cfg, db, tariffs, runner_jobs=()):
 
 
 def _daily_pv(db, tariffs, today, synth=None):
-    """Tageserträge: lange Historie (SolarEdge/CSV) hat Vorrang, die HA-Messwerte füllen fehlende Tage; heute gilt das Maximum."""
+    """Tageserträge: lange Historie (CSV) hat Vorrang, die HA-Messwerte füllen fehlende Tage; heute gilt das Maximum."""
     day = {}
     with db.conn() as c:
         for r in c.execute("SELECT day, kwh FROM pv_daily"):

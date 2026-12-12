@@ -290,7 +290,7 @@ function renderNormal(d) {
   const rows = (d.normal || []).filter((r) => r.pct != null);
   panel.hidden = false;
   if (!rows.length) {
-    $("#normal-hint").textContent = "Für einen Normalwert braucht es mindestens ein Vorjahr mit Daten. Die Historie kommt aus der SolarEdge-API (solaredge.api_key und site_id) oder aus einer CSV (pv_history_csv) – siehe README.";
+    $("#normal-hint").textContent = "Für einen Normalwert braucht es mindestens ein Vorjahr mit Daten. Die Historie kommt aus einer CSV (pv_history_csv) – siehe README.";
     $("#normal-hero").innerHTML = "";
     $("#t-normal").innerHTML = "";
     return;

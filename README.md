@@ -77,10 +77,11 @@ Das Panel „Solarertrag im Vergleich zum Normalwert“ zeigt je Monat, wie viel
 (Mittel derselben Tage in allen anderen Jahren, mit Min/Max-Spanne). Der laufende Monat wird nur bis gestern verglichen.
 Ein Jahr zählt nur, wenn für den verglichenen Zeitraum jeder Tag Daten hat.
 
-Historie liefert eine **CSV** (empfohlen) oder die SolarEdge-V1-API. Die V1-API mit API-Key hat SolarEdge am 3.11.2026
-abgeschaltet; die neue V2-API (OAuth mit Client-ID/Secret) ist noch nicht umgesetzt. Die CSV (Portal-Export „Vergleichsdiagramm Monat“ mit Spalten `Messzeit`, `Energie (MWh)`, oder Tageswerte; Datei in `./data`, Pfad `/data/…`) (`pv_history_csv`, Trennzeichen `;`, Tab oder `,`, Datum ISO oder TT.MM.JJJJ, Einheit über `pv_history_unit`).
+Die Historie kommt aus einer **CSV** (`pv_history_csv`, auch als Liste): Portal-Export „Vergleichsdiagramm Monat“ (Spalten `Messzeit`, `Energie (MWh)`)
+oder Tageswerte (Datum, Wert; Trenner `;`, Tab oder `,`; Einheit über `pv_history_unit`). Datei in `./data` legen, Pfad `/data/…`.
+Monate ohne Tageswerte füllt die CSV gleichmäßig auf die Tage; die SolarEdge-V1-API ist abgeschaltet und nicht mehr eingebunden.
 
-Der Job `pvhistory` läuft alle 12 Stunden (siehe „Datenstand & Jobs“). Home-Assistant-Werte füllen Lücken; bei API und CSV gewinnt die API.
+Der Job `pvhistory` läuft alle 12 Stunden (siehe „Datenstand & Jobs“). Tageswerte aus Home Assistant haben Vorrang vor den Monatswerten der CSV.
 
 **Wetter:** mit `location.lat`/`lon` holt der Job `weather` Tagesmitteltemperatur und Sonnenscheindauer von Open-Meteo (ERA5-Archiv plus letzte Tage).
 Daraus entstehen Temperaturabweichung, Sonnenschein in % des Normalen und Heizgradtage (Gt 20/15) je Monat.

@@ -339,9 +339,6 @@ def test_monthly_csv_and_partial_month():
 
 def test_pvhistory_parsers():
     from tarifvergleich import pvhistory
-    rows = pvhistory.parse_energy({"energy": {"unit": "Wh", "values": [
-        {"date": "2025-11-01 00:00:00", "value": 2500.0}, {"date": "2025-11-02 00:00:00", "value": None}]}})
-    assert rows == [("2025-11-01", 2.5)]
     csv = "Datum;Ertrag\n01.11.2025;2,5\n2025-11-02,3.25\nSumme;5\n"
     assert pvhistory.parse_csv(csv) == [("2025-11-01", 2.5), ("2025-11-02", 3.25)]
     assert pvhistory.parse_csv("2025-11-01;2500", "Wh") == [("2025-11-01", 2.5)]
