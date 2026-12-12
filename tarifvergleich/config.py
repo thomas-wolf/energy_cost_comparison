@@ -65,6 +65,13 @@ DEFAULTS = {
         "pv_reduces_capacity": True,
     },
     "home_assistant": {"url": "http://homeassistant:8123", "token": ""},
+    # Lange PV-Historie für den Vergleich mit dem Normalertrag (Tab Solar). Quelle: SolarEdge-Monitoring-API
+    # (API-Zugang im Monitoring-Portal unter Admin -> Zugriffssteuerung) und/oder eine CSV-Datei.
+    # Standort für das Wetter (Open-Meteo, ohne Schlüssel): Temperatur und Sonnenscheindauer je Monat im Vergleich zum Normalwert
+    "location": {"lat": None, "lon": None, "history_start": "2015-01-01"},
+    "solaredge": {"api_key": "", "site_id": 0, "start_date": None},
+    "pv_history_csv": "",            # optional: CSV mit Datum;kWh je Zeile (z. B. aus dem Portal exportiert)
+    "pv_history_unit": "kWh",        # Einheit der CSV-Werte: kWh oder Wh
     "evcc": {"url": "http://evcc:7070"},
     # Logische Kanäle -> Datenquelle. Pflicht: grid_import. Optional: grid_export, ev, dhw.
     # source: ha   -> entity: <Entity-ID eines kumulativen Energiezählers>
@@ -96,6 +103,8 @@ def load(path=None):
         cfg["db_path"] = os.environ["TV_DB"]
     if os.environ.get("TIBBER_TOKEN"):
         cfg["tibber"]["token"] = os.environ["TIBBER_TOKEN"]
+    if os.environ.get("SOLAREDGE_API_KEY"):
+        cfg["solaredge"]["api_key"] = os.environ["SOLAREDGE_API_KEY"]
     if os.environ.get("HA_TOKEN"):
         cfg["home_assistant"]["token"] = os.environ["HA_TOKEN"]
     cfg["_path"] = path

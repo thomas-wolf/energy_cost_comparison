@@ -15,6 +15,7 @@ Nicht enthalten: Haushaltsgeräte, Heizbetrieb der Wärmepumpe.
 import calendar
 import re
 import statistics
+import time
 from collections import defaultdict
 from datetime import date, datetime, time as dtime, timedelta
 
@@ -547,14 +548,93 @@ def status(cfg, db, tariffs, runner_jobs=()):
     }
 
 
-def solar_years(cfg, db, tariffs):
-    """Solarerzeugung (Kanal pv_production) je Monat und Jahr sowie kumuliert über das Jahr."""
+def _daily_pv(db, tariffs, today):
+    """Tageserträge: lange Historie (SolarEdge/CSV) hat Vorrang, die HA-Messwerte füllen fehlende Tage; heute gilt das Maximum."""
+    day = {}
     with db.conn() as c:
-        rows = c.execute("SELECT ts, kwh FROM energy WHERE channel='pv_production'").fetchall()
-    day = defaultdict(float)
-    for r in rows:
-        d = tariffs.local(r["ts"]).date()
-        day[d] += r["kwh"]
+        for r in c.execute("SELECT day, kwh FROM pv_daily"):
+            day[date.fromisoformat(r["day"])] = r["kwh"]
+        ha = defaultdict(float)
+        for r in c.execute("SELECT ts, kwh FROM energy WHERE channel='pv_production'"):
+            ha[tariffs.local(r["ts"]).date()] += r["kwh"]
+    for d, kwh in ha.items():
+        if d not in day:
+            day[d] = kwh
+        elif d == today:
+            day[d] = max(day[d], kwh)
+    return day
+
+
+def _weather_days(db):
+    with db.conn() as c:
+        return {date.fromisoformat(r["day"]): (r["temp_mean"], r["sun_h"]) for r in c.execute("SELECT day, temp_mean, sun_h FROM weather_daily")}
+
+
+def _hdd(t, limit=15.0, room=20.0):
+    """Heizgradtage Gt 20/15: an Tagen mit Mitteltemperatur unter der Heizgrenze 20 °C - Tagesmittel, sonst 0."""
+    return room - t if t is not None and t < limit else 0.0
+
+
+def _weather_stats(wd, y, m, last):
+    """Mitteltemperatur, Sonnenstunden und Heizgradtage für die Tage 1..last (None, wenn Wetter für die Tage fehlt)."""
+    ds = [date(y, m, i) for i in range(1, last + 1)]
+    if not all(d in wd and wd[d][0] is not None for d in ds):
+        return None
+    sun = [wd[d][1] for d in ds]
+    return {"temp": statistics.fmean(wd[d][0] for d in ds), "sun": sum(s_ for s_ in sun if s_ is not None) if all(s_ is not None for s_ in sun) else None,
+            "hdd": sum(_hdd(wd[d][0]) for d in ds)}
+
+
+def _normal_months(day, today, n_months=13, wd=None):
+    """Ertrag je Monat im Vergleich zum Mittel derselben Tage in den anderen Jahren (laufender Monat: bis gestern)."""
+    out = []
+    y, m = today.year, today.month
+    for _ in range(n_months):
+        dim = calendar.monthrange(y, m)[1]
+        last = today.day - 1 if (y, m) == (today.year, today.month) else dim
+        if last >= 1:
+            days = [date(y, m, i) for i in range(1, last + 1)]
+            have = sum(1 for d in days if d in day)
+            if have >= 0.9 * len(days):
+                actual = sum(day.get(d, 0.0) for d in days)
+                prev = []
+                for y2 in sorted({d.year for d in day} - {y}):
+                    if last > calendar.monthrange(y2, m)[1]:
+                        continue
+                    ds = [date(y2, m, i) for i in range(1, last + 1)]
+                    if all(d in day for d in ds):
+                        prev.append(sum(day[d] for d in ds))
+                row = {"key": f"{y}-{m:02d}", "year": y, "month": m, "days": last, "complete": last == dim,
+                       "actual_kwh": actual, "n_years": len(prev), "normal_kwh": None, "min_kwh": None, "max_kwh": None,
+                       "pct": None, "diff_kwh": None}
+                if wd:
+                    cur_w = _weather_stats(wd, y, m, last)
+                    others = [w for w in (_weather_stats(wd, y2, m, last) for y2 in sorted({d.year for d in wd} - {y})
+                                          if last <= calendar.monthrange(y2, m)[1]) if w]
+                    if cur_w and others:
+                        nt = statistics.fmean(w["temp"] for w in others)
+                        suns = [w["sun"] for w in others if w["sun"] is not None]
+                        nh = statistics.fmean(w["hdd"] for w in others)
+                        row["weather"] = {"temp": cur_w["temp"], "temp_normal": nt, "temp_diff": cur_w["temp"] - nt,
+                                          "sun_h": cur_w["sun"], "sun_normal_h": statistics.fmean(suns) if suns else None,
+                                          "sun_pct": (cur_w["sun"] / statistics.fmean(suns) * 100) if suns and cur_w["sun"] is not None and statistics.fmean(suns) > 0 else None,
+                                          "hdd": cur_w["hdd"], "hdd_normal": nh, "hdd_pct": cur_w["hdd"] / nh * 100 if nh > 0 else None,
+                                          "n_years": len(others)}
+                if prev:
+                    nm = statistics.fmean(prev)
+                    row.update({"normal_kwh": nm, "min_kwh": min(prev), "max_kwh": max(prev),
+                                "pct": actual / nm * 100 if nm > 0 else None, "diff_kwh": actual - nm})
+                out.append(row)
+        m -= 1
+        if m == 0:
+            y, m = y - 1, 12
+    return list(reversed(out))
+
+
+def solar_years(cfg, db, tariffs):
+    """Solarerzeugung (Kanal pv_production und PV-Historie) je Monat und Jahr, kumuliert, sowie Vergleich mit dem Normalertrag."""
+    today = tariffs.local(int(time.time())).date()
+    day = _daily_pv(db, tariffs, today)
     if not day:
         return {"has_pv": False}
     years = {}
@@ -574,4 +654,5 @@ def solar_years(cfg, db, tariffs):
         y["first_day"] = min(d for d in day if d.year == yr).isoformat()
         y["days_total"] = sum(y["days"])
         y["months_full"] = [y["days"][m] >= calendar.monthrange(yr, m + 1)[1] for m in range(12)]
-    return {"has_pv": True, "years": {str(k): v for k, v in sorted(years.items())}, "first": min(day).isoformat(), "last": max(day).isoformat()}
+    return {"has_pv": True, "years": {str(k): v for k, v in sorted(years.items())}, "first": min(day).isoformat(),
+            "last": max(day).isoformat(), "normal": _normal_months(day, today, wd=_weather_days(db))}

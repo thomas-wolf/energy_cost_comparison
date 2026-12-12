@@ -6,6 +6,7 @@ from waitress import serve
 
 from . import compare, config, meters, prices
 from .db import Db
+from . import pvhistory, weather
 from .jobs import Job, Runner
 from .tariffs import Tariffs
 from .web import create_app
@@ -33,6 +34,8 @@ def main():
         # Börsenpreise (historisch + morgen): alle 3 h
         Job("spot", lambda: prices.sync_spot(cfg, db, tariffs), 3 * 3600, run_at_start=True),
         # HA-Stundenstatistik für die Vergangenheit: einmal beim Start, dann täglich
+        Job("weather", lambda: weather.sync(cfg, db), 6 * 3600, run_at_start=True, start_delay_s=50),
+        Job("pvhistory", lambda: pvhistory.sync(cfg, db), 12 * 3600, run_at_start=True, start_delay_s=40),
         Job("backfill", lambda: meters.backfill_ha(cfg, db), 24 * 3600, run_at_start=True, start_delay_s=20),
     ]
     runner = Runner(db, jobs)

@@ -16,6 +16,10 @@ CREATE TABLE IF NOT EXISTS energy(
 CREATE TABLE IF NOT EXISTS reading(
     channel TEXT PRIMARY KEY, ts INTEGER NOT NULL, value REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS kv(key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS weather_daily(            -- Tageswetter (Open-Meteo): Mitteltemperatur, Sonnenscheindauer
+    day TEXT PRIMARY KEY, temp_mean REAL, sun_h REAL);
+CREATE TABLE IF NOT EXISTS pv_daily(                -- lange Erzeugungshistorie (SolarEdge-API oder CSV), Tageswerte
+    day TEXT PRIMARY KEY, kwh REAL NOT NULL, source TEXT);
 """
 
 

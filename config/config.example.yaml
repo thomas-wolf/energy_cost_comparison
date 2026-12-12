@@ -111,3 +111,21 @@ channels:
     entity: sensor.boiler_metereheat
     kind: gated
     gate: {entity: sensor.boiler_hpactivity, not_equals: "Hot Water"}
+
+# --- Normalertrag: Vergleich des Solarertrags mit dem üblichen Ertrag desselben Monats ---
+# Home Assistant hat meist nur wenige Jahre Historie; SolarEdge liefert alles seit Inbetriebnahme.
+# Entweder die SolarEdge-Monitoring-API (Portal -> Admin -> Zugriffssteuerung -> API-Zugang)
+# oder ein CSV-Export (Spalten: Datum;kWh) nutzen. Den Schlüssel besser per .env (SOLAREDGE_API_KEY).
+solaredge:
+  api_key: ""
+  site_id: ""
+  start_date: ""          # leer = ab Inbetriebnahme (dataPeriod)
+# pv_history_csv: /data/solaredge_export.csv
+# pv_history_unit: kWh    # oder Wh
+
+# --- Wetter (Open-Meteo, kostenlos, ohne Schlüssel): Temperatur, Sonnenstunden, Heizgradtage ---
+# Koordinaten bewusst grob wählen (z. B. Ortsmitte), sie verlassen den Raspi in der Abfrage.
+location:
+  lat: null
+  lon: null
+  history_start: "2015-01-01"

@@ -285,6 +285,48 @@ def test_solar_years_groups_by_year_and_month():
     assert cum[0] is None and cum[-1] is None and abs(max(x for x in cum if x is not None) - 40.0) < 1e-9
 
 
+def test_normal_months_percent_of_usual():
+    from datetime import date
+    day = {}
+    for yr, per_day in ((2024, 2.0), (2025, 4.0), (2026, 1.5)):
+        for dd in range(1, 31):
+            day[date(yr, 11, dd)] = per_day
+        for dd in range(1, 11):
+            day[date(yr, 12, dd)] = per_day
+    rows = compare._normal_months(day, date(2026, 12, 11), 2)
+    nov, dec = rows
+    assert nov["key"] == "2026-11" and nov["complete"] and nov["n_years"] == 2
+    assert abs(nov["normal_kwh"] - 90.0) < 1e-9 and abs(nov["pct"] - 50.0) < 1e-9 and abs(nov["diff_kwh"] + 45.0) < 1e-9
+    assert dec["days"] == 10 and not dec["complete"] and abs(dec["normal_kwh"] - 30.0) < 1e-9  # laufender Monat: bis gestern
+
+
+def test_weather_in_normal_months():
+    from datetime import date
+    from tarifvergleich import weather
+    rows = weather.parse_daily({"daily_units": {"sunshine_duration": "s"}, "daily": {
+        "time": ["2025-11-01"], "temperature_2m_mean": [4.5], "sunshine_duration": [7200.0]}})
+    assert rows == [("2025-11-01", 4.5, 2.0)]
+    day, wd = {}, {}
+    for yr, kwh, t, sun in ((2025, 4.0, 6.0, 3.0), (2026, 2.0, 2.0, 1.0)):
+        for dd in range(1, 31):
+            day[date(yr, 11, dd)] = kwh
+            wd[date(yr, 11, dd)] = (t, sun)
+    nov = compare._normal_months(day, date(2026, 12, 5), 2, wd=wd)[0]
+    w = nov["weather"]
+    assert abs(w["temp_diff"] + 4.0) < 1e-9 and abs(w["sun_pct"] - 100 / 3) < 1e-6
+    assert abs(w["hdd_pct"] - 18 * 30 / (14 * 30) * 100) < 1e-6  # 20-2 gegen 20-6 je Tag
+
+
+def test_pvhistory_parsers():
+    from tarifvergleich import pvhistory
+    rows = pvhistory.parse_energy({"energy": {"unit": "Wh", "values": [
+        {"date": "2025-11-01 00:00:00", "value": 2500.0}, {"date": "2025-11-02 00:00:00", "value": None}]}})
+    assert rows == [("2025-11-01", 2.5)]
+    csv = "Datum;Ertrag\n01.11.2025;2,5\n2025-11-02,3.25\nSumme;5\n"
+    assert pvhistory.parse_csv(csv) == [("2025-11-01", 2.5), ("2025-11-02", 3.25)]
+    assert pvhistory.parse_csv("2025-11-01;2500", "Wh") == [("2025-11-01", 2.5)]
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

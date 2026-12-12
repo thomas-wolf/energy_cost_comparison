@@ -70,3 +70,19 @@ Nicht enthalten: Haushaltsgeräte, Wärmepumpen-Verschiebung der Heizung, zeitva
 - Energy-Charts erlaubt 2 Anfragen/Minute; der Backfill wartet entsprechend. Format der Antwort (`unix_seconds`/`price`) ist tolerant geparst; falls der Job `spot` fehlschlägt, steht die Meldung im Dashboard.
 - Daten liegen in `data/tarifvergleich.db` (SQLite) und lassen sich beliebig weiter auswerten.
 - Tests: `python tests/test_core.py`.
+
+## Normalertrag und Wetter (Tab Solar)
+
+Das Panel „Solarertrag im Vergleich zum Normalwert“ zeigt je Monat, wie viel Prozent des üblichen Ertrags erreicht wurden
+(Mittel derselben Tage in allen anderen Jahren, mit Min/Max-Spanne). Der laufende Monat wird nur bis gestern verglichen.
+Ein Jahr zählt nur, wenn für den verglichenen Zeitraum jeder Tag Daten hat.
+
+Historie liefert entweder
+- die **SolarEdge-Monitoring-API** (`solaredge.api_key`, `solaredge.site_id`; Schlüssel am besten als `SOLAREDGE_API_KEY` in `.env`), oder
+- eine **CSV** (`pv_history_csv`, Trennzeichen `;`, Tab oder `,`, Datum ISO oder TT.MM.JJJJ, Einheit über `pv_history_unit`).
+
+Der Job `pvhistory` läuft alle 12 Stunden (siehe „Datenstand & Jobs“). Home-Assistant-Werte füllen Lücken; bei API und CSV gewinnt die API.
+
+**Wetter:** mit `location.lat`/`lon` holt der Job `weather` Tagesmitteltemperatur und Sonnenscheindauer von Open-Meteo (ERA5-Archiv plus letzte Tage).
+Daraus entstehen Temperaturabweichung, Sonnenschein in % des Normalen und Heizgradtage (Gt 20/15) je Monat.
+

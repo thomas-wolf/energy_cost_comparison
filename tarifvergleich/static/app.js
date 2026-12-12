@@ -285,11 +285,45 @@ function renderSolar(d) {
 
 /* ---------- Solar: Jahresvergleich ---------- */
 const MONTHS = ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"];
+function renderNormal(d) {
+  const panel = $("#normal-panel");
+  const rows = (d.normal || []).filter((r) => r.pct != null);
+  panel.hidden = false;
+  if (!rows.length) {
+    $("#normal-hint").textContent = "Für einen Normalwert braucht es mindestens ein Vorjahr mit Daten. Die Historie kommt aus der SolarEdge-API (solaredge.api_key und site_id) oder aus einer CSV (pv_history_csv) – siehe README.";
+    $("#normal-hero").innerHTML = "";
+    $("#t-normal").innerHTML = "";
+    return;
+  }
+  const price = ((DATA && DATA.solar && DATA.solar.total.price_octopus_ct) || 25) / 100;
+  const hasW = rows.some((r) => r.weather);
+  $("#normal-hint").textContent = "Ertrag im Monat gegenüber dem Mittel derselben Tage in den anderen Jahren. Der laufende Monat wird nur bis gestern verglichen. Der Wert in Euro nimmt an, dass der fehlende Solarstrom stattdessen zum Ø-Netzpreis des gewählten Zeitraums bezogen wurde." + (hasW ? " Wetter: Open-Meteo, Heizgradtage nach Gt 20/15." : "");
+  const cur = rows[rows.length - 1], loss = -cur.diff_kwh;
+  const word = cur.pct < 100 ? "unter" : "über";
+  $("#normal-hero").innerHTML = `<span class="big">${mDE(cur.key)}${cur.complete ? "" : " (bis " + cur.days + ".)"}: ${nf(0).format(cur.pct)} % des üblichen Ertrags</span>` +
+    `${nf(0).format(cur.actual_kwh)} kWh statt Ø ${nf(0).format(cur.normal_kwh)} kWh (${cur.n_years} Vorjahr${cur.n_years > 1 ? "e" : ""}, Spanne ${nf(0).format(cur.min_kwh)}–${nf(0).format(cur.max_kwh)} kWh) – ${nf(0).format(Math.abs(loss))} kWh ${word} dem Normalwert` +
+    (loss > 0 ? `, das entspricht etwa ${eur0(loss * price)} Netzbezug.` : ".") +
+    (cur.weather ? ` ${cur.weather.sun_pct != null ? "Sonnenscheindauer " + nf(0).format(cur.weather.sun_pct) + " % des Normalen, " : ""}Temperatur ${signed(cur.weather.temp_diff, (v) => nf(1).format(v) + " K")} gegenüber dem Mittel.` : "");
+  const below = cssv("--pole-b"), above = cssv("--pole-a");
+  charts.push(new Chart($("#c-normal"), { type: "bar", data: { labels: rows.map((r) => mDE(r.key) + (r.complete ? "" : "*")), datasets: [
+      { type: "bar", label: "Ertrag in % vom Normalwert", data: rows.map((r) => r.pct), backgroundColor: rows.map((r) => (r.pct < 100 ? below : above)), borderRadius: 3, borderSkipped: "bottom" },
+      { type: "line", label: "Normal (100 %)", data: rows.map(() => 100), borderColor: cssv("--text-secondary"), borderDash: [5, 4], borderWidth: 1.5, pointRadius: 0 } ] },
+    options: { ...baseOptions({ y: { title: { display: true, text: "% vom Normalwert", color: cssv("--text-secondary") } } }),
+      plugins: { legend: { labels: { color: cssv("--text-secondary"), usePointStyle: true, boxWidth: 8 } },
+        tooltip: { callbacks: { label: (c) => (c.datasetIndex === 0 ? `${nf(0).format(c.parsed.y)} % (${nf(0).format(rows[c.dataIndex].actual_kwh)} kWh, normal ${nf(0).format(rows[c.dataIndex].normal_kwh)} kWh)` : "Normalwert") } } } } }));
+  $("#t-normal").innerHTML = `<thead><tr><th>Monat</th><th>Ertrag</th><th>Normal (Spanne)</th><th>% vom Normal</th><th>Differenz</th><th>≈ Netzbezug</th>${hasW ? "<th>Temperatur Ø (Abw.)</th><th>Sonnenschein</th><th>Heizgradtage</th>" : ""}</tr></thead><tbody>` +
+    rows.slice().reverse().map((r) => { const w = r.weather;
+      return `<tr><td>${mDE(r.key)}${r.complete ? "" : " (bis " + r.days + ".)"}</td><td>${nf(0).format(r.actual_kwh)} kWh</td><td>${nf(0).format(r.normal_kwh)} kWh (${nf(0).format(r.min_kwh)}–${nf(0).format(r.max_kwh)})</td><td><b>${nf(0).format(r.pct)} %</b></td><td>${signed(r.diff_kwh, (v) => nf(0).format(v) + " kWh")}</td><td>${r.diff_kwh < 0 ? eur0(-r.diff_kwh * price) : "–"}</td>` +
+        (hasW ? (w ? `<td>${nf(1).format(w.temp)} °C (${signed(w.temp_diff, (v) => nf(1).format(v) + " K")})</td><td>${w.sun_pct != null ? nf(0).format(w.sun_pct) + " %" : "–"}</td><td>${w.hdd_pct != null ? nf(0).format(w.hdd_pct) + " %" : "–"}</td>` : "<td>–</td><td>–</td><td>–</td>") : "") + "</tr>"; }).join("") + "</tbody>" +
+    `<tfoot><tr><td colspan="${hasW ? 9 : 6}" class="hint">Mehr Heizgradtage bedeuten kälteres Wetter und damit mehr Heizbedarf.</td></tr></tfoot>`;
+}
+
 async function loadYears() {
   const panel = $("#years-panel");
   let d;
   try { d = await (await fetch("/api/solar-years")).json(); } catch (_) { return; }
-  if (!d.has_pv) { panel.hidden = true; return; }
+  if (!d.has_pv) { panel.hidden = true; $("#normal-panel").hidden = true; return; }
+  renderNormal(d);
   panel.hidden = false;
   const ys = Object.keys(d.years), recent = ys.slice(-4);
   const clr = (y) => cssv(["--s1", "--s3", "--s4", "--s2"][recent.length - 1 - recent.indexOf(y)]);
