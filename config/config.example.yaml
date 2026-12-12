@@ -114,8 +114,9 @@ channels:
 
 # --- Normalertrag: Vergleich des Solarertrags mit dem üblichen Ertrag desselben Monats ---
 # Home Assistant hat meist nur wenige Jahre Historie; SolarEdge liefert alles seit Inbetriebnahme.
-# Entweder die SolarEdge-Monitoring-API (Portal -> Admin -> Zugriffssteuerung -> API-Zugang)
-# oder ein CSV-Export (Spalten: Datum;kWh) nutzen. Den Schlüssel besser per .env (SOLAREDGE_API_KEY).
+# ACHTUNG: SolarEdge hat die V1-API (API-Key) am 3.11.2026 abgeschaltet. Der Abruf per api_key
+# funktioniert nicht mehr, die neue V2-API (OAuth, Client-ID/Secret) ist hier NICHT umgesetzt.
+# Empfohlen: einmaliger CSV-Export der Tageswerte aus dem Monitoring-Portal (Spalten: Datum;kWh).
 solaredge:
   api_key: ""
   site_id: ""

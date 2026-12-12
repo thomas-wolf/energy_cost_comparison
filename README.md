@@ -77,9 +77,8 @@ Das Panel „Solarertrag im Vergleich zum Normalwert“ zeigt je Monat, wie viel
 (Mittel derselben Tage in allen anderen Jahren, mit Min/Max-Spanne). Der laufende Monat wird nur bis gestern verglichen.
 Ein Jahr zählt nur, wenn für den verglichenen Zeitraum jeder Tag Daten hat.
 
-Historie liefert entweder
-- die **SolarEdge-Monitoring-API** (`solaredge.api_key`, `solaredge.site_id`; Schlüssel am besten als `SOLAREDGE_API_KEY` in `.env`), oder
-- eine **CSV** (`pv_history_csv`, Trennzeichen `;`, Tab oder `,`, Datum ISO oder TT.MM.JJJJ, Einheit über `pv_history_unit`).
+Historie liefert eine **CSV** (empfohlen) oder die SolarEdge-V1-API. Die V1-API mit API-Key hat SolarEdge am 3.11.2026
+abgeschaltet; die neue V2-API (OAuth mit Client-ID/Secret) ist noch nicht umgesetzt. Die CSV (`pv_history_csv`, Trennzeichen `;`, Tab oder `,`, Datum ISO oder TT.MM.JJJJ, Einheit über `pv_history_unit`).
 
 Der Job `pvhistory` läuft alle 12 Stunden (siehe „Datenstand & Jobs“). Home-Assistant-Werte füllen Lücken; bei API und CSV gewinnt die API.
 
