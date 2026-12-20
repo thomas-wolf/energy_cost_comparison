@@ -269,9 +269,10 @@ def test_solar_umlage_autarky_times_consumption():
     assert abs(rc["total_octopus_eur"] - d["scenarios"]["octopus"]["total_eur"]) < 1e-9
     assert abs(rc["total_tibber_eur"] - d["scenarios"]["tibber"]["total_eur"]) < 1e-9
     assert abs(cats["all"]["cost_octopus_eur"] - rc["grid_octopus_eur"]) < 1e-9
-    # Jahresauswahl: ein Jahr mit Daten, identisch zum Gesamtzeitraum; Monatsliste enthält keine Jahresschlüssel
-    ys = d["solar"]["years"]
-    assert [y["key"] for y in ys] == ["2025"] and abs(ys[0]["consumption_kwh"] - tot["consumption_kwh"]) < 1e-9
+    # Heizsaison Sep-Mai: Dezember 2025 gehört zu S2025 (2025/26) und entspricht hier dem Gesamtzeitraum
+    ss = d["solar"]["seasons"]
+    assert [y["key"] for y in ss] == ["2025"] and ss[0]["label"] == "2025/26" and ss[0]["days_expected"] == 273
+    assert abs(ss[0]["consumption_kwh"] - tot["consumption_kwh"]) < 1e-9
     assert [m["key"] for m in d["solar"]["months"]] == ["2025-12"]
 
 

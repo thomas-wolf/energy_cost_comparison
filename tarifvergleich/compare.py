@@ -298,6 +298,17 @@ def compute(cfg, db, tariffs, d_from=None, d_to=None):
     zs = lambda: {"q": 0, "pv": 0.0, "exp": 0.0, "imp": 0.0, "ev": 0.0, "dhw": 0.0, "heat": 0.0,
                   "imp_o": 0.0, "imp_t": 0.0, "pv_fit": 0.0, "exp_fit": 0.0}
     sol = defaultdict(zs)
+    hs = cfg.get("heating_season") or {}
+    hs_a, hs_e = int(hs.get("start_month", 9)), int(hs.get("end_month", 5))
+
+    def season_key(dt):
+        """Heizsaison als 'S<Startjahr>' (z. B. S2025 = Sep 2025 bis Mai 2026); None außerhalb der Saison."""
+        m = dt.month
+        if hs_a <= hs_e:
+            return f"S{dt.year}" if hs_a <= m <= hs_e else None
+        if m >= hs_a:
+            return f"S{dt.year}"
+        return f"S{dt.year - 1}" if m <= hs_e else None
     intra = []  # Viertelstundenreihe, nur für Einzeltage (Tagesansicht)
 
     for r in recs:
@@ -327,7 +338,8 @@ def compute(cfg, db, tariffs, d_from=None, d_to=None):
             cons[k]["o"] += kwh * r["po"] / 100.0
             cons[k]["t"] += kwh * r["pt"] / 100.0
         if has_pv:
-            for acc in (sol[r["loc"].strftime("%Y-%m")], sol["Y" + r["loc"].strftime("%Y")], sol["_all"]):
+            sk = season_key(r["loc"])
+            for acc in [sol[r["loc"].strftime("%Y-%m")], sol["_all"]] + ([sol[sk]] if sk else []):
                 acc["q"] += 1
                 acc["pv"] += r["pv"]
                 acc["exp"] += exp
@@ -418,7 +430,11 @@ def compute(cfg, db, tariffs, d_from=None, d_to=None):
     solar = None
     if has_pv:
         solar = {"months": [dict(key=k, **solar_month(sol[k])) for k in sorted(x for x in sol if x[0].isdigit())],
-                 "years": [dict(key=k[1:], **solar_month(sol[k])) for k in sorted(x for x in sol if x.startswith("Y"))],
+                 "seasons": [dict(key=k[1:], label=f"{k[1:]}/{(int(k[1:]) + (1 if hs_a > hs_e else 0)) % 100:02d}" if hs_a > hs_e else k[1:],
+                                  days_expected=sum(calendar.monthrange(int(k[1:]) + (1 if hs_a > hs_e and mm <= hs_e else 0), mm)[1]
+                                                    for mm in range(1, 13) if (hs_a <= mm <= hs_e if hs_a <= hs_e else (mm >= hs_a or mm <= hs_e))),
+                                  **solar_month(sol[k])) for k in sorted(x for x in sol if x.startswith("S"))],
+                 "season_months": [hs_a, hs_e],
                  "total": solar_month(sol["_all"])}
 
     scenarios = {}

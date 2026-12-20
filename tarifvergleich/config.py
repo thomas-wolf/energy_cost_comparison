@@ -69,6 +69,7 @@ DEFAULTS = {
     # (API-Zugang im Monitoring-Portal unter Admin -> Zugriffssteuerung) und/oder eine CSV-Datei.
     # Standort für das Wetter (Open-Meteo, ohne Schlüssel): Temperatur und Sonnenscheindauer je Monat im Vergleich zum Normalwert
     "location": {"lat": None, "lon": None, "history_start": "2015-01-01"},
+    "heating_season": {"start_month": 9, "end_month": 5},   # Heizsaison für die Staffelung im Solar-Tab (September bis Mai)
     "pv_history_csv": "",            # optional: CSV mit Datum;kWh je Zeile (z. B. aus dem Portal exportiert)
     "pv_history_unit": "kWh",        # Einheit der CSV-Werte: kWh oder Wh
     "evcc": {"url": "http://evcc:7070"},

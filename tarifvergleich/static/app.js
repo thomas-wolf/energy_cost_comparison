@@ -250,11 +250,11 @@ function renderSolar(d) {
   if (miss) return;
   const sel = $("#solar-month"), keep = sel.value || "_all";
   sel.innerHTML = `<option value="_all">Gesamter Zeitraum</option>` +
-    d.solar.years.slice().reverse().map((y) => `<option value="Y${y.key}">Jahr ${y.key}${y.days < 360 ? " (teilw.)" : ""}</option>`).join("") +
+    d.solar.seasons.slice().reverse().map((y) => `<option value="S${y.key}">Heizsaison ${y.label}${y.days < y.days_expected - 3 ? " (teilw.)" : ""}</option>`).join("") +
     d.solar.months.slice().reverse().map((m) => `<option value="${m.key}">${mDE(m.key)}${m.days < 27 ? " (teilw.)" : ""}</option>`).join("");
   sel.value = [...sel.options].some((o) => o.value === keep) ? keep : "_all";
   const draw = () => {
-    const m = sel.value === "_all" ? d.solar.total : sel.value[0] === "Y" ? d.solar.years.find((x) => x.key === sel.value.slice(1)) : d.solar.months.find((x) => x.key === sel.value);
+    const m = sel.value === "_all" ? d.solar.total : sel.value[0] === "S" ? d.solar.seasons.find((x) => x.key === sel.value.slice(1)) : d.solar.months.find((x) => x.key === sel.value);
     const withVal = $("#solar-value").checked;
     const pct = (v) => (v == null ? "–" : nf(0).format(v * 100) + " %");
     $("#solar-kpi").innerHTML = [
@@ -396,7 +396,11 @@ document.querySelectorAll("[data-preset]").forEach((b) => (b.onclick = () => {
   if (p === "today") { $("#from").value = $("#to").value = iso(t); }
   if (p === "all") { $("#from").value = ""; $("#to").value = ""; }
   if (p === "30") { $("#to").value = iso(t); $("#from").value = iso(new Date(t - 29 * 864e5)); }
-  if (p === "year") { $("#from").value = t.getFullYear() + "-01-01"; $("#to").value = iso(t); }
+  if (p === "season") { // Heizsaison laut Konfiguration (Standard September bis Mai); außerhalb der Saison die zuletzt beendete
+    const a = (DATA && DATA.solar && DATA.solar.season_months) || [9, 5], mo = t.getMonth() + 1;
+    const y = mo >= a[0] ? t.getFullYear() : t.getFullYear() - 1;
+    $("#from").value = `${y}-${String(a[0]).padStart(2, "0")}-01`; $("#to").value = iso(t);
+  }
   if (p === "month") { $("#from").value = iso(new Date(t.getFullYear(), t.getMonth(), 2)).slice(0, 8) + "01"; $("#to").value = iso(t); }
   load();
 }));
