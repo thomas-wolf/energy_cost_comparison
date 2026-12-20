@@ -327,7 +327,7 @@ def compute(cfg, db, tariffs, d_from=None, d_to=None):
             cons[k]["o"] += kwh * r["po"] / 100.0
             cons[k]["t"] += kwh * r["pt"] / 100.0
         if has_pv:
-            for acc in (sol[r["loc"].strftime("%Y-%m")], sol["_all"]):
+            for acc in (sol[r["loc"].strftime("%Y-%m")], sol["Y" + r["loc"].strftime("%Y")], sol["_all"]):
                 acc["q"] += 1
                 acc["pv"] += r["pv"]
                 acc["exp"] += exp
@@ -417,7 +417,8 @@ def compute(cfg, db, tariffs, d_from=None, d_to=None):
 
     solar = None
     if has_pv:
-        solar = {"months": [dict(key=k, **solar_month(sol[k])) for k in sorted(x for x in sol if x != "_all")],
+        solar = {"months": [dict(key=k, **solar_month(sol[k])) for k in sorted(x for x in sol if x[0].isdigit())],
+                 "years": [dict(key=k[1:], **solar_month(sol[k])) for k in sorted(x for x in sol if x.startswith("Y"))],
                  "total": solar_month(sol["_all"])}
 
     scenarios = {}
