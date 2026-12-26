@@ -396,6 +396,12 @@ document.querySelectorAll("[data-preset]").forEach((b) => (b.onclick = () => {
   if (p === "today") { $("#from").value = $("#to").value = iso(t); }
   if (p === "all") { $("#from").value = ""; $("#to").value = ""; }
   if (p === "30") { $("#to").value = iso(t); $("#from").value = iso(new Date(t - 29 * 864e5)); }
+  if (p === "billing" || p === "billing_prev") { // Abrechnungsmonat: vom Abrechnungstag (Standard 12.) bis zum Tag davor im Folgemonat
+    const bd = (DATA && DATA.billing_day) || 12, y = t.getFullYear();
+    const m = t.getMonth() - (t.getDate() < bd ? 1 : 0);  // Monat, in dem der laufende Abrechnungsmonat begann
+    if (p === "billing") { $("#from").value = iso(new Date(y, m, bd)); $("#to").value = iso(t); }
+    else { $("#from").value = iso(new Date(y, m - 1, bd)); $("#to").value = iso(new Date(y, m, bd - 1)); }
+  }
   if (p === "season") { // Heizsaison laut Konfiguration (Standard September bis Mai); außerhalb der Saison die zuletzt beendete
     const a = (DATA && DATA.solar && DATA.solar.season_months) || [9, 5], mo = t.getMonth() + 1;
     const y = mo >= a[0] ? t.getFullYear() : t.getFullYear() - 1;

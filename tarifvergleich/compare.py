@@ -498,6 +498,7 @@ def compute(cfg, db, tariffs, d_from=None, d_to=None):
                   "to": (max(r["loc"].date() for r in recs).isoformat() if recs else None),
                   "days_equiv": days_equiv, "quarters": tot["q"]},
         "has_ev": has_ev, "has_dhw": has_dhw, "optimized": optimized,
+        "billing_day": int(cfg.get("billing_day", 12)),
         "has_heat": has_heat, "consumers": consumers, "has_pv": has_pv, "solar": solar, "intraday": intraday,
         "has_bat": bat_on,
         "battery": ({"capacity_kwh": float(bcfg["capacity_kwh"]), "usable_share": float(bcfg.get("usable_share", 0.9)),
