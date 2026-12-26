@@ -124,3 +124,14 @@ location:
   lat: null
   lon: null
   history_start: "2015-01-01"
+
+# --- Export der Stromrechnung nach Actual Budget (Split in Auto/Warmwasser/Heizung/Haus) ---
+# Passwort per .env: ACTUAL_PASSWORD (und bei Ende-zu-Ende-Verschlüsselung ACTUAL_ENCRYPTION_PASSWORD).
+# actual:
+#   url: http://actual:5006        # vom Container aus erreichbar, z. B. Dienstname im gleichen Compose-Netz
+#   budget: "Haushalt"             # Name des Budgets oder Sync-ID (Einstellungen -> Erweitert)
+#   account: "Girokonto"           # optional: nur in diesem Konto nach der Stromrechnung suchen
+#   search_days_after: 40          # Buchung bis so viele Tage nach Ende des Abrechnungsmonats suchen
+#   categories: {ev: "Auto laden", dhw: "Warmwasser", heat: "Heizen", rest: "Haus"}
+# billing_day: 12                  # Abrechnungsmonat vom 12. bis zum 11.
+

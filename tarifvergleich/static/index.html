@@ -91,6 +91,17 @@
   </div>
 
   <div id="tab-solar" hidden>
+  <section class="panel" id="actual-panel" hidden>
+    <h2>Stromrechnung nach Actual exportieren</h2>
+    <p class="hint">Teilt die Buchung der Stromrechnung in Actual in Auto, Warmwasser, Heizung und Haus auf. Zeitraum oben wählen, am besten „Letzter Abrechnungsmonat“. Die Anteile werden auf den Rechnungsbetrag skaliert.</p>
+    <div class="controls">
+      <label>Rechnungsbetrag € <input id="actual-bill" type="text" inputmode="decimal" placeholder="z. B. 211,80" size="9"></label>
+      <button type="button" id="actual-preview">Vorschau</button>
+      <button type="button" id="actual-export" disabled>In Actual buchen</button>
+    </div>
+    <div id="actual-result" class="hint" aria-live="polite"></div>
+  </section>
+
   <section class="panel" id="normal-panel" hidden>
     <h2>Solarertrag im Vergleich zum Normalwert</h2>
     <p class="hint" id="normal-hint"></p>

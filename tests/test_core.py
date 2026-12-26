@@ -342,6 +342,22 @@ def test_monthly_csv_and_partial_month():
     assert abs(dec["normal_kwh"] - (225.0 * 11 / 31)) < 1e-6
 
 
+def test_actual_allocate_scales_to_bill():
+    from tarifvergleich import actual_export as ax
+    cats = [{"id": "heat", "cost_octopus_eur": 90.0}, {"id": "dhw", "cost_octopus_eur": 30.0}, {"id": "ev", "cost_octopus_eur": 40.0},
+            {"id": "rest", "cost_octopus_eur": 40.0}, {"id": "all", "cost_octopus_eur": 200.0}]
+    recon = {"fee_octopus_eur": 15.0, "credit_octopus_eur": 5.0}
+    cents, factor = ax.allocate(cats, recon, 211.80)   # berechnet 210 (200 + 15 - 5) -> Faktor 211,8/210
+    assert sum(cents.values()) == 21180 and set(cents) == set(ax.KEYS)
+    assert abs(cents["heat"] - 9000 * 211.8 / 210) <= 1 and abs(factor - 211.8 / 210) < 1e-9
+    assert cents["rest"] == 21180 - cents["heat"] - cents["dhw"] - cents["ev"]  # Rest geht ins Haus
+    try:
+        ax.allocate(cats, recon, 0)
+        assert False
+    except ax.ExportError:
+        pass
+
+
 def test_pvhistory_parsers():
     from tarifvergleich import pvhistory
     csv = "Datum;Ertrag\n01.11.2025;2,5\n2025-11-02,3.25\nSumme;5\n"

@@ -42,6 +42,20 @@ def create_app(cfg, db, tariffs, runner=None):
     def api_solar_years():
         return jsonify(compare.solar_years(cfg, db, tariffs))
 
+    @app.post("/api/actual/<mode>")
+    def api_actual(mode):
+        """Vorschau bzw. Buchung der Stromrechnung eines Abrechnungsmonats als Split in Actual Budget."""
+        from . import actual_export
+        if mode not in ("preview", "export"):
+            return jsonify({"error": "unbekannter Modus"}), 404
+        b = request.get_json(silent=True) or {}
+        try:
+            bill = float(str(b["bill_eur"]).replace(",", ".")) if b.get("bill_eur") not in (None, "") else None
+            res = actual_export.run(cfg, db, tariffs, _d(b.get("from")), _d(b.get("to")), bill, confirm=(mode == "export" and b.get("confirm") is True))
+        except actual_export.ExportError as e:
+            return jsonify({"error": str(e)}), 400
+        return jsonify(res)
+
     @app.get("/api/status")
     def api_status():
         return jsonify(compare.status(cfg, db, tariffs, tuple(runner.jobs) if runner else ()))
@@ -59,6 +73,7 @@ def create_app(cfg, db, tariffs, runner=None):
             "octopus_feed_in_ct": cfg["octopus"]["feed_in_ct_kwh"],
             "tibber_feed_in": cfg["tibber"]["feed_in"],
             "channels": list((cfg.get("channels") or {}).keys()),
+            "actual_enabled": __import__("tarifvergleich.actual_export", fromlist=["enabled"]).enabled(cfg),
         })
 
     return app

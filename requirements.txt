@@ -3,3 +3,4 @@ waitress>=3.0
 pyyaml>=6.0
 websockets>=13.0
 tzdata
+actualpy>=0.23

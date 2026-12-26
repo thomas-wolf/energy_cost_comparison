@@ -13,3 +13,5 @@ services:
     environment:                 # Geheimnisse kommen aus .env (nicht im Git), nicht aus der config.yaml
       HA_TOKEN: ${HA_TOKEN:-}
       TIBBER_TOKEN: ${TIBBER_TOKEN:-}
+      ACTUAL_PASSWORD: ${ACTUAL_PASSWORD:-}
+      ACTUAL_ENCRYPTION_PASSWORD: ${ACTUAL_ENCRYPTION_PASSWORD:-}

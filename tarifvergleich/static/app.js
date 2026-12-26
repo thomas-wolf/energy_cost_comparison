@@ -428,3 +428,34 @@ if (location.hash === "#heute") $("#from").value = $("#to").value = iso(new Date
 load().then(loadYears);
 loadStatus();
 setInterval(() => { load().then(loadYears); }, 5 * 60 * 1000);
+
+
+/* ---------- Export nach Actual ---------- */
+(function () {
+  const res = $("#actual-result"), btnP = $("#actual-preview"), btnE = $("#actual-export");
+  if (!res) return;
+  const body = (confirm) => ({ from: $("#from").value, to: $("#to").value, bill_eur: $("#actual-bill").value.trim(), confirm });
+  const post = async (mode, confirm) => {
+    const r = await fetch("/api/actual/" + mode, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body(confirm)) });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || r.status);
+    return j;
+  };
+  const show = (j, done) => {
+    const t = j.transaction || {};
+    res.innerHTML = `<p>${done ? "<b>Gebucht.</b> " : ""}Zeitraum ${j.from} bis ${j.to}, Rechnung ${eur2(j.bill_eur)} (berechnet ${eur2(j.computed_eur)}, Faktor ${nf(3).format(j.factor)}).` +
+      ` Buchung in Actual: ${t.date || "–"}, ${t.payee || "ohne Payee"}${t.account ? ", " + t.account : ""}, ${eur2(t.eur)}.</p>` +
+      `<table><thead><tr><th>Verbraucher</th><th>Kategorie in Actual</th><th>Betrag</th></tr></thead><tbody>` +
+      j.parts.map((p) => `<tr><td>${p.label}</td><td>${p.category}</td><td>${eur2(p.eur)}</td></tr>`).join("") + "</tbody></table>";
+  };
+  btnP.onclick = async () => {
+    btnE.disabled = true; res.textContent = "Verbinde mit Actual …";
+    try { show(await post("preview", false)); btnE.disabled = false; } catch (e) { res.textContent = "Fehler: " + e.message; }
+  };
+  btnE.onclick = async () => {
+    if (!confirm("Stromrechnung in Actual jetzt aufteilen? Die Buchung wird zu einem Split mit den angezeigten Beträgen.")) return;
+    btnE.disabled = true; res.textContent = "Buche in Actual …";
+    try { show(await post("export", true), true); } catch (e) { res.textContent = "Fehler: " + e.message; btnE.disabled = false; }
+  };
+  fetch("/api/config").then((r) => r.json()).then((c) => { $("#actual-panel").hidden = !c.actual_enabled; }).catch(() => {});
+})();

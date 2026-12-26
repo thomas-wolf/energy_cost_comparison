@@ -70,6 +70,9 @@ DEFAULTS = {
     # Standort für das Wetter (Open-Meteo, ohne Schlüssel): Temperatur und Sonnenscheindauer je Monat im Vergleich zum Normalwert
     "location": {"lat": None, "lon": None, "history_start": "2015-01-01"},
     "billing_day": 12,   # Abrechnungsmonat: vom 12. bis zum 11. des Folgemonats (Schnellwahl im Dashboard)
+    # Export der Stromkosten eines Abrechnungsmonats nach Actual Budget (Split der Stromrechnung); Passwort per .env
+    "actual": {"url": "", "budget": "", "account": "", "password": "", "encryption_password": "", "search_days_after": 40,
+               "categories": {"ev": "Auto laden", "dhw": "Warmwasser", "heat": "Heizen", "rest": "Haus"}},
     "heating_season": {"start_month": 9, "end_month": 5},   # Heizsaison für die Staffelung im Solar-Tab (September bis Mai)
     "pv_history_csv": "",            # optional: CSV mit Datum;kWh je Zeile (z. B. aus dem Portal exportiert)
     "pv_history_unit": "kWh",        # Einheit der CSV-Werte: kWh oder Wh
@@ -104,6 +107,10 @@ def load(path=None):
         cfg["db_path"] = os.environ["TV_DB"]
     if os.environ.get("TIBBER_TOKEN"):
         cfg["tibber"]["token"] = os.environ["TIBBER_TOKEN"]
+    if os.environ.get("ACTUAL_PASSWORD"):
+        cfg["actual"]["password"] = os.environ["ACTUAL_PASSWORD"]
+    if os.environ.get("ACTUAL_ENCRYPTION_PASSWORD"):
+        cfg["actual"]["encryption_password"] = os.environ["ACTUAL_ENCRYPTION_PASSWORD"]
     if os.environ.get("HA_TOKEN"):
         cfg["home_assistant"]["token"] = os.environ["HA_TOKEN"]
     cfg["_path"] = path

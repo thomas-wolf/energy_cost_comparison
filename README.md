@@ -86,3 +86,16 @@ Der Job `pvhistory` läuft alle 12 Stunden (siehe „Datenstand & Jobs“). Tage
 **Wetter:** mit `location.lat`/`lon` holt der Job `weather` Tagesmitteltemperatur und Sonnenscheindauer von Open-Meteo (ERA5-Archiv plus letzte Tage).
 Daraus entstehen Temperaturabweichung, Sonnenschein in % des Normalen und Heizgradtage (Gt 20/15) je Monat.
 
+## Export nach Actual Budget
+
+Im Tab Solar teilt das Panel „Stromrechnung nach Actual exportieren“ die Buchung der Stromrechnung in Actual per Split auf
+Auto, Warmwasser, Heizung und Haus auf (Kategorienamen unter `actual.categories`). Ablauf:
+
+1. Oben „Letzter Abrechnungsmonat“ wählen (12. bis 11., `billing_day`), Rechnungsbetrag eintragen, „Vorschau“.
+2. Die App sucht in Actual die ungesplittete Ausgabe mit genau diesem Betrag (im Zeitraum bis `search_days_after` Tage nach Ende, optional nur im Konto `actual.account`).
+3. Die Anteile aus der Solarumlage (Netzkosten je Verbraucher, das Haus trägt Grundgebühr minus Einspeisung) werden auf den Rechnungsbetrag skaliert, Rundungsreste gehen ins Haus.
+4. „In Actual buchen“ macht aus der Buchung einen Split. Es wird nichts gelöscht; bereits gesplittete Buchungen werden übergangen.
+
+Konfiguration: `actual.url`, `actual.budget` (Name oder Sync-ID) in der `config.yaml`, `ACTUAL_PASSWORD` (und ggf. `ACTUAL_ENCRYPTION_PASSWORD`) in der `.env`.
+Die Kategorien müssen in Actual existieren. Zugriff über die Python-Bibliothek `actualpy`.
+
