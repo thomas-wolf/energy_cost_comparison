@@ -209,11 +209,7 @@ function render(d) {
     d.daily.slice().reverse().map((r, i) => `<tr><td>${dDE(r.key)}</td><td>${nf(1).format(r.import_kwh)}</td>${ids.map((s) => `<td>${eur2(r[s.id])}</td>`).join("")}<td>${signed(dd[dd.length - 1 - i], eur2)}</td></tr>`).join("") + "</tbody>";
 
   /* Verbraucher */
-  const cs = d.consumers || [];
-  const sum = (f) => cs.reduce((a2, c) => a2 + c[f], 0);
-  $("#t-cons").innerHTML = `<thead><tr><th>Verbraucher</th><th>kWh</th><th>Octopus</th><th>Tibber</th><th>Differenz</th><th>Ø Octopus</th><th>Ø Tibber</th></tr></thead><tbody>` +
-    cs.map((c) => `<tr><td>${c.label}</td><td>${c.id === "exp" && c.kwh > 0.5 ? "−" : ""}${nf(0).format(c.kwh)}</td><td>${eur0(c.octopus_eur)}</td><td>${eur0(c.tibber_eur)}</td><td>${signed(c.diff_eur, eur0)}</td><td>${c.octopus_ct != null ? nf(1).format(c.octopus_ct) + " ct" : "–"}</td><td>${c.tibber_ct != null ? nf(1).format(c.tibber_ct) + " ct" : "–"}</td></tr>`).join("") +
-    `<tr><td><b>Summe (ohne Grundgebühr)</b></td><td></td><td><b>${eur0(sum("octopus_eur"))}</b></td><td><b>${eur0(sum("tibber_eur"))}</b></td><td><b>${signed(sum("diff_eur"), eur0)}</b></td><td></td><td></td></tr></tbody>`;
+  renderCons(d);
 
   /* Solarumlage */
   renderSolar(d);
@@ -243,6 +239,29 @@ function render(d) {
 }
 
 /* ---------- Solarumlage ---------- */
+function renderCons(d) {
+  const wrap = $("#cons-solar-wrap"), hasSolar = !!(d.solar && d.solar.total && d.solar.total.cats.length);
+  wrap.hidden = !hasSolar;
+  const withSolar = hasSolar && $("#cons-solar").checked;
+  if (withSolar) {
+    // Solarumlage wie im Tab Solar: Verbrauch je Kategorie = Netzanteil + Solaranteil (Autarkiegrad x Verbrauch);
+    // Kosten = Netzanteil zum Ø-Netzpreis + Solaranteil zur Einspeisevergütung (Opportunitätskosten).
+    const m = d.solar.total, cats = m.cats.filter((c) => c.id !== "all"), all = m.cats.find((c) => c.id === "all");
+    const co = (c) => c.cost_octopus_eur + c.solar_value_octopus_eur, ct = (c) => c.cost_tibber_eur + c.solar_value_tibber_eur;
+    $("#cons-hint").textContent = `Verbrauch je Kategorie nach Solarumlage (Autarkiegrad ${nf(0).format(m.autarky * 100)} %). Kosten = Netzanteil plus Solaranteil zur Einspeisevergütung (${nf(1).format(m.feed_in_octopus_ct)} ct Octopus, ${nf(1).format(m.feed_in_tibber_ct)} ct Tibber). Ohne Grundgebühr und ohne Einspeisegutschrift.`;
+    $("#t-cons").innerHTML = `<thead><tr><th>Verbraucher</th><th>kWh</th><th>davon Solar</th><th>Octopus</th><th>Tibber</th><th>Differenz</th><th>Ø Octopus</th><th>Ø Tibber</th></tr></thead><tbody>` +
+      cats.map((c) => `<tr${c.id === "heat" ? ' class="focus"' : ""}><td>${c.label}</td><td>${nf(0).format(c.kwh)}</td><td>${nf(0).format(c.solar_kwh)}</td><td>${eur0(co(c))}</td><td>${eur0(ct(c))}</td><td>${signed(ct(c) - co(c), eur0)}</td><td>${c.kwh > 0 ? nf(1).format(co(c) / c.kwh * 100) + " ct" : "–"}</td><td>${c.kwh > 0 ? nf(1).format(ct(c) / c.kwh * 100) + " ct" : "–"}</td></tr>`).join("") +
+      `<tr class="total"><td><b>Summe</b></td><td><b>${nf(0).format(all.kwh)}</b></td><td><b>${nf(0).format(all.solar_kwh)}</b></td><td><b>${eur0(co(all))}</b></td><td><b>${eur0(ct(all))}</b></td><td><b>${signed(ct(all) - co(all), eur0)}</b></td><td></td><td></td></tr></tbody>`;
+    return;
+  }
+  const cs = d.consumers || [];
+  const sum = (f) => cs.reduce((a2, c) => a2 + c[f], 0);
+  $("#cons-hint").textContent = "Wie gemessen, ohne Verschiebung: was derselbe Verbrauch bei Octopus und bei Tibber kostet. Negative Werte bei Einspeisung sind Gutschriften.";
+  $("#t-cons").innerHTML = `<thead><tr><th>Verbraucher</th><th>kWh</th><th>Octopus</th><th>Tibber</th><th>Differenz</th><th>Ø Octopus</th><th>Ø Tibber</th></tr></thead><tbody>` +
+    cs.map((c) => `<tr><td>${c.label}</td><td>${c.id === "exp" && c.kwh > 0.5 ? "−" : ""}${nf(0).format(c.kwh)}</td><td>${eur0(c.octopus_eur)}</td><td>${eur0(c.tibber_eur)}</td><td>${signed(c.diff_eur, eur0)}</td><td>${c.octopus_ct != null ? nf(1).format(c.octopus_ct) + " ct" : "–"}</td><td>${c.tibber_ct != null ? nf(1).format(c.tibber_ct) + " ct" : "–"}</td></tr>`).join("") +
+    `<tr><td><b>Summe (ohne Grundgebühr)</b></td><td></td><td><b>${eur0(sum("octopus_eur"))}</b></td><td><b>${eur0(sum("tibber_eur"))}</b></td><td><b>${signed(sum("diff_eur"), eur0)}</b></td><td></td><td></td></tr></tbody>`;
+}
+
 function renderSolar(d) {
   const miss = !d.has_pv;
   $("#solar-missing").hidden = !miss;
@@ -407,10 +426,13 @@ document.querySelectorAll("[data-preset]").forEach((b) => (b.onclick = () => {
     const y = mo >= a[0] ? t.getFullYear() : t.getFullYear() - 1;
     $("#from").value = `${y}-${String(a[0]).padStart(2, "0")}-01`; $("#to").value = iso(t);
   }
+  if (p === "week") { const wd = (t.getDay() + 6) % 7; $("#from").value = iso(new Date(t.getFullYear(), t.getMonth(), t.getDate() - wd)); $("#to").value = iso(t); }  // Montag bis heute
+  if (p === "year") { $("#from").value = t.getFullYear() + "-01-01"; $("#to").value = iso(t); }
   if (p === "month") { $("#from").value = iso(new Date(t.getFullYear(), t.getMonth(), 2)).slice(0, 8) + "01"; $("#to").value = iso(t); }
   load();
 }));
 $("#from").onchange = $("#to").onchange = load;
+$("#cons-solar").onchange = () => { if (DATA) renderCons(DATA); };
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (DATA) { render(DATA); loadYears(); } });
 
 /* Tabs */

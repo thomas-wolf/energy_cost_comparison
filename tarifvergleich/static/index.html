@@ -16,9 +16,11 @@
     <label>von <input type="date" id="from"></label>
     <label>bis <input type="date" id="to"></label>
     <button type="button" data-preset="today">Heute</button>
+    <button type="button" data-preset="week">Woche</button>
     <button type="button" data-preset="all">Alles</button>
     <button type="button" data-preset="30">30 Tage</button>
     <button type="button" data-preset="month">Dieser Monat</button>
+    <button type="button" data-preset="year">Jahr</button>
     <button type="button" data-preset="billing">Abrechnungsmonat</button>
     <button type="button" data-preset="billing_prev">Letzter Abrechnungsmonat</button>
     <button type="button" data-preset="season">Heizsaison</button>
@@ -68,7 +70,8 @@
 
   <section class="panel">
     <h2>Kosten nach Verbraucher</h2>
-    <p class="hint">Wie gemessen, ohne Verschiebung: was derselbe Verbrauch bei Octopus und bei Tibber kostet. Negative Werte bei Einspeisung sind Gutschriften.</p>
+    <p class="hint" id="cons-hint">Wie gemessen, ohne Verschiebung: was derselbe Verbrauch bei Octopus und bei Tibber kostet. Negative Werte bei Einspeisung sind Gutschriften.</p>
+    <label id="cons-solar-wrap" hidden><input type="checkbox" id="cons-solar"> Solarstrom einrechnen (Opportunitätskosten: selbst genutzter Solarstrom zur Einspeisevergütung bewertet)</label>
     <div class="tablewrap"><table id="t-cons"></table></div>
   </section>
 
