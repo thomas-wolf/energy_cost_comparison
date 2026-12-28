@@ -22,7 +22,7 @@ let SOLAR_MODEL = "autarky";  // Umlagemodell: "autarky" (Autarkiegrad x Verbrau
 const solarCats = (m) => (SOLAR_MODEL === "surplus" && m.cats_surplus ? m.cats_surplus : m.cats);
 const MODEL_TEXT = {
   autarky: "Autarkiegrad x Verbrauch je Kategorie: jede Kategorie bekommt denselben Solaranteil, Netzkosten zum Ø-Netzpreis des Zeitraums.",
-  surplus: "Überschuss-PV: Haus, Auto und Warmwasser nutzen die PV zuerst (tageweise gerechnet) und zählen zum jeweiligen Preis des Tarifs, auch den PV-Anteil. Nur der PV-Strom, der sonst exportiert worden wäre, geht an die Heizung, gratis oder mit Einspeisevergütung bewertet. Der übrige Heizstrom kostet den jeweiligen Preis.",
+  surplus: "Überschuss-PV: Haus und Auto nutzen die PV zuerst (tageweise gerechnet) und zählen zum jeweiligen Preis des Tarifs, auch den PV-Anteil. Nur der PV-Strom, der sonst exportiert worden wäre, geht an Heizung und Warmwasser, gratis oder mit Einspeisevergütung bewertet. Deren übriger Strom kostet den jeweiligen Preis.",
 };
 
 /* ---------- Direkt-Beschriftung am Linienende (Legende bleibt zusätzlich) ---------- */
@@ -321,10 +321,10 @@ function setModel(v) {
 /* ---------- Heizenergie aus PV ---------- */
 function renderHeatPv(d) {
   const panel = $("#heatpv-panel");
-  const hasHeat = d.has_heat && d.solar && d.solar.months.some((m) => solarCats(m).some((c) => c.id === "heat" && c.kwh > 0));
+  const hasHeat = d.has_heat && d.solar && d.solar.months.some((m) => solarCats(m).some((c) => (c.id === "heat" || c.id === "dhw") && c.kwh > 0));
   panel.hidden = !hasHeat;
   if (!hasHeat) return;
-  const row = (m, label) => { const c = solarCats(m).find((x) => x.id === "heat"); return c ? { label, kwh: c.kwh, pv: c.solar_kwh, grid: c.grid_kwh, pct: c.kwh > 0 ? c.solar_kwh / c.kwh * 100 : 0, days: m.days } : null; };
+  const row = (m, label) => { const cs = solarCats(m).filter((x) => x.id === "heat" || x.id === "dhw"); if (!cs.length) return null; const sum = (f) => cs.reduce((t, c) => t + c[f], 0); const kwh = sum("kwh"), pv = sum("solar_kwh"); return { label, kwh, pv, grid: sum("grid_kwh"), pct: kwh > 0 ? pv / kwh * 100 : 0, days: m.days }; };
   const months = d.solar.months.map((m) => row(m, mDE(m.key) + (m.days < 27 ? "*" : ""))).filter(Boolean);
   const seasons = d.solar.seasons.map((m) => row(m, "Heizsaison " + m.label + (m.days < m.days_expected - 3 ? "*" : ""))).filter(Boolean);
   $("#heatpv-hint").textContent = `${SOLAR_MODEL === "surplus" ? "Modell Überschuss-PV" : "Modell Autarkiegrad"}, rechnerisch. ${MODEL_TEXT[SOLAR_MODEL]} * = unvollständiger Zeitraum.`;
@@ -334,12 +334,12 @@ function renderHeatPv(d) {
   charts.push(new Chart($("#c-heatpv"), { type: "bar", data: { labels: months.map((r) => r.label), datasets: [
       { label: "aus PV", data: months.map((r) => r.pv), backgroundColor: pvc, borderRadius: 3, borderSkipped: "bottom", stack: "h" },
       { label: "aus dem Netz", data: months.map((r) => r.grid), backgroundColor: gridc, borderRadius: 3, borderSkipped: "bottom", stack: "h" } ] },
-    options: { ...baseOptions({ y: { stacked: true, title: { display: true, text: "kWh Heizenergie", color: cssv("--text-secondary") } } }),
+    options: { ...baseOptions({ y: { stacked: true, title: { display: true, text: "kWh Wärmepumpe", color: cssv("--text-secondary") } } }),
       scales: { x: { stacked: true, ticks: { color: cssv("--text-secondary"), maxRotation: 0, autoSkipPadding: 18 }, grid: { display: false } },
-                y: { stacked: true, ticks: { color: cssv("--text-secondary") }, grid: { color: cssv("--grid") }, border: { display: false }, title: { display: true, text: "kWh Heizenergie", color: cssv("--text-secondary") } } },
+                y: { stacked: true, ticks: { color: cssv("--text-secondary") }, grid: { color: cssv("--grid") }, border: { display: false }, title: { display: true, text: "kWh Wärmepumpe", color: cssv("--text-secondary") } } },
       plugins: { legend: { labels: { color: cssv("--text-secondary"), usePointStyle: true, boxWidth: 8 } },
         tooltip: { callbacks: { footer: (items) => { const r = months[items[0].dataIndex]; return `Anteil PV: ${nf(0).format(r.pct)} % von ${nf(0).format(r.kwh)} kWh`; } } } } } }));
-  $("#t-heatpv").innerHTML = `<thead><tr><th>Zeitraum</th><th>Heizenergie</th><th>aus PV</th><th>aus dem Netz</th><th>Anteil PV</th></tr></thead><tbody>` +
+  $("#t-heatpv").innerHTML = `<thead><tr><th>Zeitraum</th><th>Heizung + Warmwasser</th><th>aus PV</th><th>aus dem Netz</th><th>Anteil PV</th></tr></thead><tbody>` +
     [...seasons.slice().reverse().map((r) => ({ ...r, cls: "total" })), ...months.slice().reverse()].map((r) =>
       `<tr${r.cls ? ` class="${r.cls}"` : ""}><td>${r.label}</td><td>${nf(0).format(r.kwh)} kWh</td><td>${nf(0).format(r.pv)} kWh</td><td>${nf(0).format(r.grid)} kWh</td><td><b>${nf(0).format(r.pct)} %</b></td></tr>`).join("") + "</tbody>";
 }

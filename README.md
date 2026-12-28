@@ -104,9 +104,9 @@ Die Kategorien müssen in Actual existieren. Zugriff über die Python-Bibliothek
 Im Tab Solar und bei „Kosten nach Verbraucher“ (Tarifvergleich, mit Häkchen „Solarstrom einrechnen“) gibt es zwei Umlagemodelle:
 
 - **Autarkiegrad** (Standard): Verbrauch je Kategorie x Autarkiegrad ist der Solaranteil, der Rest kostet den Ø-Netzpreis.
-- **Überschuss-PV an die Heizung**: Haus, Auto und Warmwasser nutzen die PV zuerst (tageweise gerechnet), ihr Verbrauch kostet den jeweiligen Tarifpreis, auch der PV-Anteil.
-  Nur der PV-Strom, der sonst exportiert worden wäre, geht an die Heizung, gratis oder (Häkchen „mit Einspeisevergütung bewerten“) zur Einspeisevergütung. Der übrige Heizstrom kostet den jeweiligen Preis (Octopus-Zone bzw. Tibber-Viertelstundenpreis).
+- **Überschuss-PV an Heizung + Warmwasser**: Haus und Auto nutzen die PV zuerst (tageweise gerechnet), ihr Verbrauch kostet den jeweiligen Tarifpreis, auch der PV-Anteil.
+  Nur der PV-Strom, der sonst exportiert worden wäre, geht an Heizung und Warmwasser (anteilig nach Verbrauch), gratis oder (Häkchen „mit Einspeisevergütung bewerten“) zur Einspeisevergütung. Deren übriger Strom kostet den jeweiligen Preis (Octopus-Zone bzw. Tibber-Viertelstundenpreis).
   Die Summe dieses Modells entspricht nicht der Rechnung (PV-Anteile werden wie eingekaufter Strom bewertet).
 
-Das Diagramm „Heizenergie: Anteil aus PV“ (Tab Solar) zeigt je Monat und Heizsaison, wie viel der Heizenergie rechnerisch aus PV kam, nach dem gewählten Modell.
+Das Diagramm „Heizung + Warmwasser: Anteil aus PV“ (Tab Solar) zeigt je Monat und Heizsaison, wie viel der Energie für Heizung und Warmwasser rechnerisch aus PV kam, nach dem gewählten Modell.
 
