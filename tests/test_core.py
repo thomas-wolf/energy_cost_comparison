@@ -307,7 +307,7 @@ def test_surplus_model_gives_heatpump_only_leftover_pv():
     assert abs(b["all"]["solar_kwh"] - 38.4) < 1e-6
 
 
-def test_devices_exceeding_total_give_no_phantom_house_costs():
+def test_day_balance_and_jumps_keep_categories_consistent():
     cfg, db, t = mkenv()
     day1 = int(time.mktime((2025, 12, 1, 0, 0, 0, 0, 0, 0)))
     with db.conn() as c:
@@ -317,13 +317,16 @@ def test_devices_exceeding_total_give_no_phantom_house_costs():
                 for ch, v in (("grid_import", 0.4), ("grid_export", 0.0), ("pv_production", 0.0), ("ev", ev)):
                     c.execute("INSERT INTO energy(ts,channel,kwh,res) VALUES (?,?,?,'q')", (ts, ch, v))
                 c.execute("INSERT OR IGNORE INTO spot(ts, eur_mwh) VALUES (?,?)", (ts, 80.0))
+        c.execute("UPDATE energy SET kwh=1613.8 WHERE channel='ev' AND ts=?", (day1,))   # Zählersprung an Tag 1
     tot = compare.compute(cfg, db, t)["solar"]["total"]
-    rest = {x["id"]: x for x in tot["cats_surplus"]}["rest"]
-    assert rest["kwh"] == 0 and rest["solar_kwh"] == 0 and rest["grid_kwh"] == 0
-    assert rest["cost_octopus_eur"] == 0 and rest["cost_tibber_eur"] == 0
-    assert abs(tot["deficit_kwh"] - 19.2) < 1e-6
-    out = check.report(db, t.tz)
-    assert "passt nicht" in out and "2025-12-02: Haus -48.0" in out
+    for key in ("cats", "cats_surplus"):
+        x = {c_["id"]: c_ for c_ in tot[key]}
+        assert abs(x["ev"]["kwh"] - (9.5 + 38.4)) < 1e-6      # Sprung ignoriert, Tag 2 auf Gesamtverbrauch gekürzt
+        assert abs(x["rest"]["kwh"] - 28.9) < 1e-6
+        assert abs(sum(x[n]["kwh"] for n in x if n != "all") - x["all"]["kwh"]) < 1e-6
+        assert abs(sum(x[n]["grid_kwh"] for n in x if n != "all") - 76.8) < 1e-6
+    assert tot["deficit_kwh"] < 1e-6 and abs(tot["balanced_kwh"] - 48.0) < 1e-6
+    assert "passt nicht" in check.report(db, t.tz)            # Prüfskript zeigt weiterhin Rohwerte
 
 
 def test_counter_dropping_to_zero_does_not_count_total_again():

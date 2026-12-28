@@ -298,6 +298,9 @@ function renderSolar(d) {
     const bad = (m.deficit_kwh || 0) > 0.01 * m.consumption_kwh;  // Geräte zusammen > Gesamtverbrauch
     $("#solar-warn").hidden = !bad;
     $("#solar-warn").textContent = bad ? `Achtung: Auto, Heizung und Warmwasser ergeben zusammen ${nf(0).format(m.deficit_kwh)} kWh mehr als der Gesamtverbrauch (Netzbezug + PV - Einspeisung). Die Messwerte passen in diesem Zeitraum nicht zusammen, „Haus (Rest)“ lässt sich nicht berechnen, und die Aufteilung ist unzuverlässig. Prüfen mit: python -m tarifvergleich.check` : "";
+    const cut = m.balanced_kwh || 0;
+    $("#solar-balance").hidden = cut < 1;
+    $("#solar-balance").textContent = cut < 1 ? "" : `Tagesbilanz: An einzelnen Tagen meldeten Auto, Heizung und Warmwasser zusammen mehr als der Gesamtverbrauch. Dort wurden sie anteilig gekürzt, insgesamt um ${nf(0).format(cut)} kWh.`;
     const cost = (c, t) => c[`cost_${t}_eur`] + (withVal ? c[`solar_value_${t}_eur`] : 0);
     $("#t-solar").innerHTML = `<thead><tr><th>Kategorie</th><th>Verbrauch</th><th>Solaranteil</th><th>Netzanteil</th><th>Kosten Octopus</th><th>Kosten Tibber</th><th>€ je kWh (Octopus / Tibber)</th></tr></thead><tbody>` +
       solarCats(m).map((c) => bad && c.id === "rest" ? `<tr><td>${c.label}</td><td colspan="6">nicht berechenbar (Messwerte widersprüchlich)</td></tr>` : `<tr${c.id === "all" ? ' class="total"' : c.id === "heat" ? ' class="focus"' : ""}><td>${c.id === "all" ? "<b>Gesamt</b>" : c.label}</td><td>${nf(0).format(c.kwh)} kWh</td><td>${nf(0).format(c.solar_kwh)} kWh</td><td>${nf(0).format(c.grid_kwh)} kWh</td><td>${eur2(cost(c, "octopus"))}</td><td>${eur2(cost(c, "tibber"))}</td><td>${c.kwh > 0 ? `${nf(3).format(cost(c, "octopus") / c.kwh)} / ${nf(3).format(cost(c, "tibber") / c.kwh)}` : "–"}</td></tr>`).join("") +

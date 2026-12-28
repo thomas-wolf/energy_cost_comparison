@@ -19,7 +19,7 @@ import time
 from collections import defaultdict
 from datetime import date, datetime, time as dtime, timedelta
 
-from . import battery
+from . import battery, meters
 
 Q = 900
 SCEN_LABELS = {
@@ -149,6 +149,31 @@ def _pct(vals, p):
     return v[lo] + (v[hi] - v[lo]) * (k - lo)
 
 
+def _balance_days(data, tariffs):
+    """Tagesbilanz: Auto + Heizung + Warmwasser können zusammen nicht mehr verbrauchen als das ganze Haus
+    (Netzbezug + PV - Einspeisung). Überschreiten sie das an einem Tag, werden sie an diesem Tag anteilig gekürzt.
+    Je Tag statt je Viertelstunde, weil Zähler zeitversetzt melden. Nur Tage mit durchgehend gemessener PV.
+    Rückgabe: {Tag: gekürzte kWh}."""
+    days = defaultdict(list)
+    for ts, d in data.items():
+        if "imp" in d:
+            days[tariffs.local(ts).date()].append(d)
+    cut = defaultdict(float)
+    for day, ds in days.items():
+        if any("pv" not in d for d in ds):
+            continue
+        total = sum(d["imp"] for d in ds) + max(sum(d["pv"] - d.get("exp", 0.0) for d in ds), 0.0)
+        dev = sum(d.get(k, 0.0) for d in ds for k in ("ev", "dhw", "heat"))
+        if dev <= total + 1e-9:
+            continue
+        for d in ds:
+            for k in ("ev", "dhw", "heat"):
+                if k in d:
+                    d[k] *= total / dev
+        cut[day] += dev - total
+    return cut
+
+
 def compute(cfg, db, tariffs, d_from=None, d_to=None):
     tz = tariffs.tz
     ch = {"imp": "grid_import", "exp": "grid_export", "ev": "ev", "dhw": "dhw", "dhwh": "dhw_heater",
@@ -161,6 +186,10 @@ def compute(cfg, db, tariffs, d_from=None, d_to=None):
                          (ts0, ts1, *ch.values())).fetchall()
         spot = {r["ts"]: r["eur_mwh"] for r in c.execute("SELECT ts, eur_mwh FROM spot WHERE ts>=? AND ts<?", (ts0, ts1))}
         api = {r["ts"]: r["total_ct"] for r in c.execute("SELECT ts, total_ct FROM tibber WHERE ts>=? AND ts<?", (ts0, ts1))}
+
+    # Zählersprünge nie mitrechnen, auch wenn sie (noch) in der Datenbank stehen
+    limits = {n: meters.limit_kwh(n, (cfg.get("channels") or {}).get(n)) + 1e-9 for n in ch.values()}
+    rows = [r for r in rows if r["kwh"] <= limits[r["channel"]]]
 
     inv = {v: k for k, v in ch.items()}
     data, res_count = defaultdict(dict), defaultdict(int)
@@ -175,6 +204,7 @@ def compute(cfg, db, tariffs, d_from=None, d_to=None):
     for d in data.values():  # Heizung = WP-Anteil + Heizstab-Anteil (nur während Heizbetrieb, falls Kanal vorhanden)
         if "heath" in d:
             d["heat"] = d.get("heat", 0.0) + d["heath"]
+    balanced = _balance_days(data, tariffs)
     has_heat = any("heat" in d for d in data.values())
     has_pv = any("pv" in d for d in data.values())
     has_ev = any("ev" in d for d in data.values())
@@ -295,7 +325,7 @@ def compute(cfg, db, tariffs, d_from=None, d_to=None):
     above_oct_max = 0.0
     oct_max = max(tariffs.oct_q)
     cons = {k: {"kwh": 0.0, "o": 0.0, "t": 0.0} for k in ("ev", "dhw", "heat", "rest", "exp")}
-    zs = lambda: {"q": 0, "pv": 0.0, "exp": 0.0, "imp": 0.0, "ev": 0.0, "dhw": 0.0, "heat": 0.0,
+    zs = lambda: {"q": 0, "cut": 0.0, "pv": 0.0, "exp": 0.0, "imp": 0.0, "ev": 0.0, "dhw": 0.0, "heat": 0.0,
                   "imp_o": 0.0, "imp_t": 0.0, "pv_fit": 0.0, "exp_fit": 0.0,
                   # Überschuss-Modell: PV für Heizung nur aus dem, was Haus, Auto und Warmwasser übrig lassen (tageweise gerechnet)
                   "b_heat_pv": 0.0, "b_ev_pv": 0.0, "b_dhw_pv": 0.0, "b_rest_pv": 0.0, "b_heat_pv_fit": 0.0, "b_dhw_pv_fit": 0.0,
@@ -380,6 +410,12 @@ def compute(cfg, db, tariffs, d_from=None, d_to=None):
         prof[i]["pt"].append(r["pt"])
         prof[i]["imp"] += imp
         prof[i]["n"] += 1
+
+    if has_pv:
+        for day_, kwh_ in balanced.items():
+            sk = season_key(day_)
+            for acc in [sol[day_.strftime("%Y-%m")], sol["_all"]] + ([sol[sk]] if sk else []):
+                acc["cut"] += kwh_
 
     # Überschuss-Modell je Tag: Haus und Auto bekommen PV zuerst; nur was übrig bleibt (sonst exportiert), geht an Heizung + Warmwasser.
     for day_, d_ in sold.items():
@@ -482,7 +518,7 @@ def compute(cfg, db, tariffs, d_from=None, d_to=None):
                 "import_kwh": a["imp"], "consumption_kwh": total, "autarky": aut,
                 "self_share_of_pv": self_kwh / a["pv"] if a["pv"] > 0 else None,
                 "price_octopus_ct": p_o, "price_tibber_ct": p_t, "feed_in_octopus_ct": fi_o, "feed_in_tibber_ct": fit_t,
-                "cats": cats, "cats_surplus": cats_b, "deficit_kwh": deficit}
+                "cats": cats, "cats_surplus": cats_b, "deficit_kwh": deficit, "balanced_kwh": a["cut"]}
 
     solar = None
     if has_pv:

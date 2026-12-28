@@ -170,11 +170,12 @@ def _power_cum_at(name, t):
 
 # Mehr als das fließt in keinem Haushalt: größere Werte sind Zählersprünge (z. B. Zähler kurz 0, dann wieder Gesamtstand).
 MAX_KW = 50.0
+MAX_KW_BY_CHANNEL = {"ev": 22.0, "heating": 15.0, "heat_heater": 15.0, "dhw": 15.0, "dhw_heater": 15.0}
 
 
-def _limit_kwh(spec, seconds=Q):
+def limit_kwh(name, spec, seconds=Q):
     """Größter plausibler Wert für einen Zeitraum; je Kanal mit max_kw änderbar."""
-    return float(spec.get("max_kw", MAX_KW)) * seconds / 3600.0
+    return float((spec or {}).get("max_kw") or MAX_KW_BY_CHANNEL.get(name, MAX_KW)) * seconds / 3600.0
 
 
 def drop_implausible(cfg, db):
@@ -182,7 +183,7 @@ def drop_implausible(cfg, db):
     removed = 0
     with db.conn() as c:
         for name, spec in (cfg.get("channels") or {}).items():
-            removed += c.execute("DELETE FROM energy WHERE channel=? AND kwh>?", (name, _limit_kwh(spec))).rowcount
+            removed += c.execute("DELETE FROM energy WHERE channel=? AND kwh>?", (name, limit_kwh(name, spec) + 1e-9)).rowcount
     if removed:
         log.warning("%d unplausible Viertelstundenwerte (Zählersprünge) entfernt", removed)
     return removed
@@ -227,7 +228,7 @@ def collect(cfg, db, now=None):
                     else:
                         delta = None
                         log.warning("Zähler %s zurückgesetzt (%.3f -> %.3f), Intervall verworfen", name, prev["value"], v)
-                    if delta is not None and delta > _limit_kwh(spec, gap * Q):
+                    if delta is not None and delta > limit_kwh(name, spec, gap * Q):
                         log.warning("Zähler %s: Sprung um %.1f kWh unplausibel, Intervall verworfen", name, delta)
                         delta = None
                     if delta is not None:
@@ -310,7 +311,7 @@ def backfill_ha(cfg, db):
             if val is None:
                 continue
             kwh = (_direction(float(val) * f, spec) if power else max(float(val), 0.0) * f)  # kW × 1 h = kWh
-            if kwh > _limit_kwh(spec, 3600):
+            if kwh > limit_kwh(name, spec, 3600):
                 log.warning("Statistik %s: %.1f kWh in einer Stunde unplausibel, ignoriert", name, kwh)
                 continue
             ts = to_ts(r["start"])

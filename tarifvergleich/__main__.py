@@ -24,6 +24,8 @@ def main():
     except ValueError as e:
         logging.getLogger("config").error("KONFIGURATIONSFEHLER: %s – Dashboard zeigt den Fehler, Daten werden weiter gesammelt", e)
 
+    meters.drop_implausible(cfg, db)  # vor dem ersten Seitenaufruf, unabhängig von Home Assistant
+
     jobs = [
         # Leistungssensoren (z. B. evcc_grid_power) alle 30 s abtasten und zu kWh integrieren
         Job("power", lambda: meters.sample_power(cfg, db), 30, run_at_start=True, start_delay_s=2, quiet=True),

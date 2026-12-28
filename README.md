@@ -110,7 +110,9 @@ Im Tab Solar und bei „Kosten nach Verbraucher“ (Tarifvergleich, mit Häkchen
 
 Das Diagramm „Heizung + Warmwasser: Anteil aus PV“ (Tab Solar) zeigt je Monat und Heizsaison, wie viel der Energie für Heizung und Warmwasser rechnerisch aus PV kam, nach dem gewählten Modell.
 
-## Zählersprünge
+## Zählersprünge und Tagesbilanz
 
-Werte über 50 kW Durchschnittsleistung (je Kanal mit `max_kw` änderbar) gelten als Zählersprung: Sie werden beim Einlesen ignoriert und beim Nachladen der Historie aus der Datenbank entfernt. Prüfen: `docker compose exec tarifvergleich python -m tarifvergleich.check`.
+- **Zählersprünge:** Werte über der Leistungsgrenze eines Kanals werden nicht gespeichert, beim Start aus der Datenbank entfernt und nie mitgerechnet. Grenzen: Auto 22 kW, Heizung/Warmwasser/Heizstab je 15 kW, alles andere 50 kW; je Kanal mit `max_kw` änderbar.
+- **Tagesbilanz:** Auto + Heizung + Warmwasser können nicht mehr verbrauchen als das ganze Haus (Netzbezug + PV - Einspeisung). Überschreiten sie das an einem Tag, werden sie an diesem Tag anteilig gekürzt. Der Tab Solar nennt die gekürzte Menge.
 
+Rohwerte prüfen: `docker compose exec tarifvergleich python -m tarifvergleich.check`.
