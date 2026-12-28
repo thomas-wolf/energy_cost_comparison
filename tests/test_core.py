@@ -6,7 +6,7 @@ import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from tarifvergleich import compare, config, meters, prices  # noqa: E402
+from tarifvergleich import check, compare, config, meters, prices  # noqa: E402
 from tarifvergleich.db import Db  # noqa: E402
 from tarifvergleich.tariffs import Tariffs, build_octopus_quarters  # noqa: E402
 
@@ -305,6 +305,25 @@ def test_surplus_model_gives_heatpump_only_leftover_pv():
     assert abs(b["all"]["kwh"] - a["all"]["kwh"]) < 1e-6
     assert abs(b["rest"]["solar_kwh"] - 24.0) < 1e-6          # Haus nutzt die PV zuerst, Preis wie eingekauft
     assert abs(b["all"]["solar_kwh"] - 38.4) < 1e-6
+
+
+def test_devices_exceeding_total_give_no_phantom_house_costs():
+    cfg, db, t = mkenv()
+    day1 = int(time.mktime((2025, 12, 1, 0, 0, 0, 0, 0, 0)))
+    with db.conn() as c:
+        for i in range(96):
+            for base, ev in ((day1, 0.1), (day1 + 86400, 0.9)):   # Tag 2: Auto allein > Netzbezug
+                ts = base + i * 900
+                for ch, v in (("grid_import", 0.4), ("grid_export", 0.0), ("pv_production", 0.0), ("ev", ev)):
+                    c.execute("INSERT INTO energy(ts,channel,kwh,res) VALUES (?,?,?,'q')", (ts, ch, v))
+                c.execute("INSERT OR IGNORE INTO spot(ts, eur_mwh) VALUES (?,?)", (ts, 80.0))
+    tot = compare.compute(cfg, db, t)["solar"]["total"]
+    rest = {x["id"]: x for x in tot["cats_surplus"]}["rest"]
+    assert rest["kwh"] == 0 and rest["solar_kwh"] == 0 and rest["grid_kwh"] == 0
+    assert rest["cost_octopus_eur"] == 0 and rest["cost_tibber_eur"] == 0
+    assert abs(tot["deficit_kwh"] - 19.2) < 1e-6
+    out = check.report(db, t.tz)
+    assert "passt nicht" in out and "2025-12-02: Haus -48.0" in out
 
 
 def test_solar_years_groups_by_year_and_month():

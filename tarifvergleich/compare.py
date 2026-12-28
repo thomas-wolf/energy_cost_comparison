@@ -399,7 +399,7 @@ def compute(cfg, db, tariffs, d_from=None, d_to=None):
                 for k in ("heat", "dhw"):
                     acc["b_" + k + "_" + sfx] += d_[k + "_" + sfx] * (1.0 - frac)   # nur der Netzanteil kostet
                 acc["b_ev_" + sfx] += d_["ev_" + sfx]
-                acc["b_rest_" + sfx] += max(d_["tot_" + sfx] - d_["ev_" + sfx] - d_["dhw_" + sfx] - d_["heat_" + sfx], 0.0)
+                acc["b_rest_" + sfx] += d_["tot_" + sfx] - d_["ev_" + sfx] - d_["dhw_" + sfx] - d_["heat_" + sfx]
             if others > 0:
                 acc["b_ev_pv"] += oth_pv * d_["ev"] / others
                 acc["b_rest_pv"] += oth_pv * rest_d / others
@@ -439,6 +439,7 @@ def compute(cfg, db, tariffs, d_from=None, d_to=None):
         total = a["imp"] + self_kwh
         aut = self_kwh / total if total > 0 else 0.0
         rest = max(total - a["ev"] - a["dhw"] - a["heat"], 0.0)
+        deficit = max(a["ev"] + a["dhw"] + a["heat"] - total, 0.0)  # > 0: Messwerte passen nicht zusammen
         p_o = a["imp_o"] / a["imp"] if a["imp"] > 0 else 0.0
         p_t = a["imp_t"] / a["imp"] if a["imp"] > 0 else 0.0
         fit_t = a["pv_fit"] / a["pv"] if a["pv"] > 0 else 0.0
@@ -458,10 +459,13 @@ def compute(cfg, db, tariffs, d_from=None, d_to=None):
                                         ("ev", "Auto", a["ev"], a["b_ev_pv"], has_ev), ("rest", "Haus (Rest)", rest, a["b_rest_pv"], True)):
             if not on:
                 continue
+            if k == "rest":
+                pv_k = min(pv_k, kwh)
             # Heizung und Warmwasser: nur der Netzanteil kostet, der Überschuss-PV-Anteil ist gratis bzw. zur Einspeisevergütung bewertbar.
             # Alle anderen Kategorien: kompletter Verbrauch zum jeweiligen Preis (PV-Anteil wie eingekaufter Strom).
             cats_b.append({"id": k, "label": label, "kwh": kwh, "solar_kwh": pv_k, "grid_kwh": kwh - pv_k,
-                           "cost_octopus_eur": a["b_" + k + "_o"] / 100.0, "cost_tibber_eur": a["b_" + k + "_t"] / 100.0,
+                           "cost_octopus_eur": max(a["b_" + k + "_o"], 0.0) / 100.0 if kwh > 0 else 0.0,
+                           "cost_tibber_eur": max(a["b_" + k + "_t"], 0.0) / 100.0 if kwh > 0 else 0.0,
                            "solar_value_octopus_eur": pv_k * fi_o / 100.0 if k in ("heat", "dhw") else 0.0,
                            "solar_value_tibber_eur": a["b_" + k + "_pv_fit"] / 100.0 if k in ("heat", "dhw") else 0.0})
         cats_b.append({"id": "all", "label": "Gesamt", "kwh": total, "solar_kwh": sum(c["solar_kwh"] for c in cats_b),
@@ -478,7 +482,7 @@ def compute(cfg, db, tariffs, d_from=None, d_to=None):
                 "import_kwh": a["imp"], "consumption_kwh": total, "autarky": aut,
                 "self_share_of_pv": self_kwh / a["pv"] if a["pv"] > 0 else None,
                 "price_octopus_ct": p_o, "price_tibber_ct": p_t, "feed_in_octopus_ct": fi_o, "feed_in_tibber_ct": fit_t,
-                "cats": cats, "cats_surplus": cats_b}
+                "cats": cats, "cats_surplus": cats_b, "deficit_kwh": deficit}
 
     solar = None
     if has_pv:
