@@ -326,6 +326,25 @@ def test_devices_exceeding_total_give_no_phantom_house_costs():
     assert "passt nicht" in out and "2025-12-02: Haus -48.0" in out
 
 
+def test_counter_dropping_to_zero_does_not_count_total_again():
+    cfg, db, t = mkenv()
+    cfg["channels"] = {"ev": {"source": "ha", "entity": "sensor.x"}}
+    vals = iter([5000.0, 0.0, 5001.0])
+    old = meters.read_channel
+    meters.read_channel = lambda *a: next(vals)
+    try:
+        base = 1_700_000_100 - 1_700_000_100 % 900
+        for i in range(3):
+            try:
+                meters.collect(cfg, db, base + i * 900)
+            except RuntimeError:
+                pass  # einziger Kanal liefert 0: als Fehler gemeldet
+    finally:
+        meters.read_channel = old
+    with db.conn() as c:
+        assert abs(c.execute("SELECT SUM(kwh) FROM energy WHERE channel='ev'").fetchone()[0] - 1.0) < 1e-9
+
+
 def test_solar_years_groups_by_year_and_month():
     cfg, db, t = mkenv()
     with db.conn() as c:

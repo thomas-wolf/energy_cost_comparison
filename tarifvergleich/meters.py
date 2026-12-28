@@ -191,6 +191,10 @@ def collect(cfg, db, now=None):
             continue
         with db.conn() as c:
             prev = c.execute("SELECT ts, value FROM reading WHERE channel=?", (name,)).fetchone()
+            # Gesamtzähler meldet kurz 0 (Gerät nicht erreichbar): nicht speichern, sonst zählt danach der ganze Stand als Verbrauch.
+            if prev and kind == "counter" and v <= 0 and prev["value"] > 1:
+                errs.append(f"{name}: Zähler meldet 0 (vorher {prev['value']:.1f}), ignoriert")
+                continue
             if prev:
                 gap = (boundary - prev["ts"]) // Q
                 if kind in SAMPLED and gap != 1:
