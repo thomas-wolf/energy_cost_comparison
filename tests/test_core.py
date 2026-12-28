@@ -276,6 +276,33 @@ def test_solar_umlage_autarky_times_consumption():
     assert [m["key"] for m in d["solar"]["months"]] == ["2025-12"]
 
 
+def test_surplus_model_gives_heating_only_leftover_pv():
+    cfg, db, t = mkenv()
+    day1 = int(time.mktime((2025, 12, 1, 0, 0, 0, 0, 0, 0)))
+    day2 = day1 + 86400
+    with db.conn() as c:
+        for i in range(96):
+            for base, imp, pv, exp, heat in ((day1, 0.0, 0.5, 0.1, 0.1), (day2, 0.4, 0.0, 0.0, 0.2)):
+                ts = base + i * 900
+                for ch, v in (("grid_import", imp), ("grid_export", exp), ("pv_production", pv), ("heating", heat)):
+                    c.execute("INSERT INTO energy(ts,channel,kwh,res) VALUES (?,?,?,'q')", (ts, ch, v))
+                c.execute("INSERT OR IGNORE INTO spot(ts, eur_mwh) VALUES (?,?)", (ts, 80.0))
+    d = compare.compute(cfg, db, t)
+    tot = d["solar"]["total"]
+    a = {c["id"]: c for c in tot["cats"]}
+    b = {c["id"]: c for c in tot["cats_surplus"]}
+    # Tag 1: Verbrauch 38,4 (Heizung 9,6, Haus 28,8), PV-Eigenverbrauch 38,4 -> Haus zuerst, Überschuss 9,6 geht ganz an die Heizung
+    # Tag 2: kein PV -> Heizung 19,2 kWh komplett aus dem Netz
+    assert abs(b["heat"]["kwh"] - 28.8) < 1e-6 and abs(b["heat"]["solar_kwh"] - 9.6) < 1e-6
+    assert abs(a["heat"]["solar_kwh"] - 14.4) < 1e-6          # Umlagemodell: Autarkie 50 % x 28,8
+    exp_cost = sum(0.2 * t.octopus_ct(day2 + i * 900) for i in range(96)) / 100.0
+    assert abs(b["heat"]["cost_octopus_eur"] - exp_cost) < 1e-6   # nur der Netzanteil (Tag 2) kostet
+    assert abs(b["heat"]["solar_value_octopus_eur"] - 9.6 * cfg["octopus"]["feed_in_ct_kwh"] / 100.0) < 1e-6
+    assert abs(b["all"]["kwh"] - a["all"]["kwh"]) < 1e-6
+    assert abs(b["rest"]["solar_kwh"] - 28.8) < 1e-6          # Haus nutzt die PV zuerst, Preis wie eingekauft
+    assert abs(b["all"]["solar_kwh"] - 38.4) < 1e-6
+
+
 def test_solar_years_groups_by_year_and_month():
     cfg, db, t = mkenv()
     with db.conn() as c:

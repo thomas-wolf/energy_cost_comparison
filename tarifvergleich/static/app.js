@@ -18,6 +18,12 @@ const SCEN = [
 
 let charts = [];
 let DATA = null;
+let SOLAR_MODEL = "autarky";  // Umlagemodell: "autarky" (Autarkiegrad x Verbrauch) oder "surplus" (nur Überschuss-PV an die Heizung)
+const solarCats = (m) => (SOLAR_MODEL === "surplus" && m.cats_surplus ? m.cats_surplus : m.cats);
+const MODEL_TEXT = {
+  autarky: "Autarkiegrad x Verbrauch je Kategorie: jede Kategorie bekommt denselben Solaranteil, Netzkosten zum Ø-Netzpreis des Zeitraums.",
+  surplus: "Überschuss-PV: Haus, Auto und Warmwasser nutzen die PV zuerst (tageweise gerechnet) und zählen zum jeweiligen Preis des Tarifs, auch den PV-Anteil. Nur der PV-Strom, der sonst exportiert worden wäre, geht an die Heizung, gratis oder mit Einspeisevergütung bewertet. Der übrige Heizstrom kostet den jeweiligen Preis.",
+};
 
 /* ---------- Direkt-Beschriftung am Linienende (Legende bleibt zusätzlich) ---------- */
 const endLabels = {
@@ -246,9 +252,9 @@ function renderCons(d) {
   if (withSolar) {
     // Solarumlage wie im Tab Solar: Verbrauch je Kategorie = Netzanteil + Solaranteil (Autarkiegrad x Verbrauch);
     // Kosten = Netzanteil zum Ø-Netzpreis + Solaranteil zur Einspeisevergütung (Opportunitätskosten).
-    const m = d.solar.total, cats = m.cats.filter((c) => c.id !== "all"), all = m.cats.find((c) => c.id === "all");
+    const m = d.solar.total, mc = solarCats(m), cats = mc.filter((c) => c.id !== "all"), all = mc.find((c) => c.id === "all");
     const co = (c) => c.cost_octopus_eur + c.solar_value_octopus_eur, ct = (c) => c.cost_tibber_eur + c.solar_value_tibber_eur;
-    $("#cons-hint").textContent = `Verbrauch je Kategorie nach Solarumlage (Autarkiegrad ${nf(0).format(m.autarky * 100)} %). Kosten = Netzanteil plus Solaranteil zur Einspeisevergütung (${nf(1).format(m.feed_in_octopus_ct)} ct Octopus, ${nf(1).format(m.feed_in_tibber_ct)} ct Tibber). Ohne Grundgebühr und ohne Einspeisegutschrift.`;
+    $("#cons-hint").textContent = `${SOLAR_MODEL === "surplus" ? "Umlagemodell Überschuss-PV" : `Solarumlage (Autarkiegrad ${nf(0).format(m.autarky * 100)} %)`}. Kosten = Netzanteil plus Solaranteil zur Einspeisevergütung (${nf(1).format(m.feed_in_octopus_ct)} ct Octopus, ${nf(1).format(m.feed_in_tibber_ct)} ct Tibber). Ohne Grundgebühr und ohne Einspeisegutschrift.`;
     $("#t-cons").innerHTML = `<thead><tr><th>Verbraucher</th><th>kWh</th><th>davon Solar</th><th>Octopus</th><th>Tibber</th><th>Differenz</th><th>Ø Octopus</th><th>Ø Tibber</th></tr></thead><tbody>` +
       cats.map((c) => `<tr${c.id === "heat" ? ' class="focus"' : ""}><td>${c.label}</td><td>${nf(0).format(c.kwh)}</td><td>${nf(0).format(c.solar_kwh)}</td><td>${eur0(co(c))}</td><td>${eur0(ct(c))}</td><td>${signed(ct(c) - co(c), eur0)}</td><td>${c.kwh > 0 ? nf(1).format(co(c) / c.kwh * 100) + " ct" : "–"}</td><td>${c.kwh > 0 ? nf(1).format(ct(c) / c.kwh * 100) + " ct" : "–"}</td></tr>`).join("") +
       `<tr class="total"><td><b>Summe</b></td><td><b>${nf(0).format(all.kwh)}</b></td><td><b>${nf(0).format(all.solar_kwh)}</b></td><td><b>${eur0(co(all))}</b></td><td><b>${eur0(ct(all))}</b></td><td><b>${signed(ct(all) - co(all), eur0)}</b></td><td></td><td></td></tr></tbody>`;
@@ -285,14 +291,14 @@ function renderSolar(d) {
       ["Netzbezug", `${nf(0).format(m.import_kwh)} kWh`],
       ["Ø Netzpreis Octopus / Tibber", `${nf(1).format(m.price_octopus_ct)} / ${nf(1).format(m.price_tibber_ct)} ct`],
     ].map(([a2, b]) => `<div><dt>${a2}</dt><dd>${b}</dd></div>`).join("");
-    const hc = m.cats.find((c) => c.id === "heat");
+    const hc = solarCats(m).find((c) => c.id === "heat");
     if (hc) {
       $("#solar-kpi").insertAdjacentHTML("afterbegin", `<div class="focus"><dt>Heizkosten (Netzanteil)</dt><dd><b>${eur2(hc.cost_octopus_eur + (withVal ? hc.solar_value_octopus_eur : 0))}</b> Octopus · <b>${eur2(hc.cost_tibber_eur + (withVal ? hc.solar_value_tibber_eur : 0))}</b> Tibber · ${nf(0).format(hc.kwh)} kWh, davon ${nf(0).format(hc.solar_kwh)} kWh Solar</dd></div>`);
     }
     const cost = (c, t) => c[`cost_${t}_eur`] + (withVal ? c[`solar_value_${t}_eur`] : 0);
     $("#t-solar").innerHTML = `<thead><tr><th>Kategorie</th><th>Verbrauch</th><th>Solaranteil</th><th>Netzanteil</th><th>Kosten Octopus</th><th>Kosten Tibber</th><th>€ je kWh (Octopus / Tibber)</th></tr></thead><tbody>` +
-      m.cats.map((c) => `<tr${c.id === "all" ? ' class="total"' : c.id === "heat" ? ' class="focus"' : ""}><td>${c.id === "all" ? "<b>Gesamt</b>" : c.label}</td><td>${nf(0).format(c.kwh)} kWh</td><td>${nf(0).format(c.solar_kwh)} kWh</td><td>${nf(0).format(c.grid_kwh)} kWh</td><td>${eur2(cost(c, "octopus"))}</td><td>${eur2(cost(c, "tibber"))}</td><td>${c.kwh > 0 ? `${nf(3).format(cost(c, "octopus") / c.kwh)} / ${nf(3).format(cost(c, "tibber") / c.kwh)}` : "–"}</td></tr>`).join("") +
-      (() => { if (withVal) return `<tr><td colspan="7" class="hint">Mit bewertetem Solarstrom (Opportunitätswert) lässt sich die Summe nicht mit dem Tab „Tarifvergleich“ abgleichen – Häkchen entfernen für die Überleitung.</td></tr>`; const r = m.recon;
+      solarCats(m).map((c) => `<tr${c.id === "all" ? ' class="total"' : c.id === "heat" ? ' class="focus"' : ""}><td>${c.id === "all" ? "<b>Gesamt</b>" : c.label}</td><td>${nf(0).format(c.kwh)} kWh</td><td>${nf(0).format(c.solar_kwh)} kWh</td><td>${nf(0).format(c.grid_kwh)} kWh</td><td>${eur2(cost(c, "octopus"))}</td><td>${eur2(cost(c, "tibber"))}</td><td>${c.kwh > 0 ? `${nf(3).format(cost(c, "octopus") / c.kwh)} / ${nf(3).format(cost(c, "tibber") / c.kwh)}` : "–"}</td></tr>`).join("") +
+      (() => { if (withVal || SOLAR_MODEL === "surplus") return `<tr><td colspan="7" class="hint">Mit bewertetem Solarstrom oder im Überschuss-Modell lässt sich die Summe nicht mit dem Tab „Tarifvergleich“ abgleichen. Dafür Häkchen entfernen und das Modell „Autarkiegrad“ wählen.</td></tr>`; const r = m.recon;
         const row = (l, o, t, cls = "") => `<tr class="${cls}"><td colspan="4">${l}</td><td>${eur2(o)}</td><td>${eur2(t)}</td><td></td></tr>`;
         return row("− Einspeisevergütung (tatsächlich eingespeist)", -r.credit_octopus_eur, -r.credit_tibber_eur) +
           row("+ Grundgebühr", r.fee_octopus_eur, r.fee_tibber_eur) +
@@ -300,7 +306,42 @@ function renderSolar(d) {
   };
   sel.onchange = draw;
   $("#solar-value").onchange = draw;
+  $("#solar-model").onchange = () => setModel($("#solar-model").value);
+  $("#model-hint").textContent = MODEL_TEXT[SOLAR_MODEL];
   draw();
+  renderHeatPv(d);
+}
+
+function setModel(v) {
+  SOLAR_MODEL = v;
+  $("#solar-model").value = $("#cons-model").value = v;
+  if (DATA) { renderCons(DATA); renderSolar(DATA); }
+}
+
+/* ---------- Heizenergie aus PV ---------- */
+function renderHeatPv(d) {
+  const panel = $("#heatpv-panel");
+  const hasHeat = d.has_heat && d.solar && d.solar.months.some((m) => solarCats(m).some((c) => c.id === "heat" && c.kwh > 0));
+  panel.hidden = !hasHeat;
+  if (!hasHeat) return;
+  const row = (m, label) => { const c = solarCats(m).find((x) => x.id === "heat"); return c ? { label, kwh: c.kwh, pv: c.solar_kwh, grid: c.grid_kwh, pct: c.kwh > 0 ? c.solar_kwh / c.kwh * 100 : 0, days: m.days } : null; };
+  const months = d.solar.months.map((m) => row(m, mDE(m.key) + (m.days < 27 ? "*" : ""))).filter(Boolean);
+  const seasons = d.solar.seasons.map((m) => row(m, "Heizsaison " + m.label + (m.days < m.days_expected - 3 ? "*" : ""))).filter(Boolean);
+  $("#heatpv-hint").textContent = `${SOLAR_MODEL === "surplus" ? "Modell Überschuss-PV" : "Modell Autarkiegrad"}, rechnerisch. ${MODEL_TEXT[SOLAR_MODEL]} * = unvollständiger Zeitraum.`;
+  const pvc = cssv("--s4"), gridc = cssv("--s1");
+  const old = Chart.getChart($("#c-heatpv"));  // beim Umschalten des Modells neu zeichnen
+  if (old) { old.destroy(); charts = charts.filter((c) => c !== old); }
+  charts.push(new Chart($("#c-heatpv"), { type: "bar", data: { labels: months.map((r) => r.label), datasets: [
+      { label: "aus PV", data: months.map((r) => r.pv), backgroundColor: pvc, borderRadius: 3, borderSkipped: "bottom", stack: "h" },
+      { label: "aus dem Netz", data: months.map((r) => r.grid), backgroundColor: gridc, borderRadius: 3, borderSkipped: "bottom", stack: "h" } ] },
+    options: { ...baseOptions({ y: { stacked: true, title: { display: true, text: "kWh Heizenergie", color: cssv("--text-secondary") } } }),
+      scales: { x: { stacked: true, ticks: { color: cssv("--text-secondary"), maxRotation: 0, autoSkipPadding: 18 }, grid: { display: false } },
+                y: { stacked: true, ticks: { color: cssv("--text-secondary") }, grid: { color: cssv("--grid") }, border: { display: false }, title: { display: true, text: "kWh Heizenergie", color: cssv("--text-secondary") } } },
+      plugins: { legend: { labels: { color: cssv("--text-secondary"), usePointStyle: true, boxWidth: 8 } },
+        tooltip: { callbacks: { footer: (items) => { const r = months[items[0].dataIndex]; return `Anteil PV: ${nf(0).format(r.pct)} % von ${nf(0).format(r.kwh)} kWh`; } } } } } }));
+  $("#t-heatpv").innerHTML = `<thead><tr><th>Zeitraum</th><th>Heizenergie</th><th>aus PV</th><th>aus dem Netz</th><th>Anteil PV</th></tr></thead><tbody>` +
+    [...seasons.slice().reverse().map((r) => ({ ...r, cls: "total" })), ...months.slice().reverse()].map((r) =>
+      `<tr${r.cls ? ` class="${r.cls}"` : ""}><td>${r.label}</td><td>${nf(0).format(r.kwh)} kWh</td><td>${nf(0).format(r.pv)} kWh</td><td>${nf(0).format(r.grid)} kWh</td><td><b>${nf(0).format(r.pct)} %</b></td></tr>`).join("") + "</tbody>";
 }
 
 /* ---------- Solar: Jahresvergleich ---------- */
@@ -433,6 +474,7 @@ document.querySelectorAll("[data-preset]").forEach((b) => (b.onclick = () => {
 }));
 $("#from").onchange = $("#to").onchange = load;
 $("#cons-solar").onchange = () => { if (DATA) renderCons(DATA); };
+$("#cons-model").onchange = () => setModel($("#cons-model").value);
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (DATA) { render(DATA); loadYears(); } });
 
 /* Tabs */

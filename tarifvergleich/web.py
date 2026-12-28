@@ -2,6 +2,7 @@
 import os
 from datetime import date
 
+from werkzeug.exceptions import HTTPException
 from flask import Flask, jsonify, request, send_from_directory
 
 from . import compare
@@ -22,6 +23,8 @@ def create_app(cfg, db, tariffs, runner=None):
 
     @app.errorhandler(Exception)
     def on_error(e):
+        if isinstance(e, HTTPException):  # z. B. 404 für fehlende Dateien nicht als Serverfehler melden
+            return e
         app.logger.exception("Fehler in %s", request.path)
         return jsonify({"error": f"{type(e).__name__}: {e}"}), 500
 

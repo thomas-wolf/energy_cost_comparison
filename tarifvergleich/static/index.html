@@ -71,7 +71,10 @@
   <section class="panel">
     <h2>Kosten nach Verbraucher</h2>
     <p class="hint" id="cons-hint">Wie gemessen, ohne Verschiebung: was derselbe Verbrauch bei Octopus und bei Tibber kostet. Negative Werte bei Einspeisung sind Gutschriften.</p>
-    <label id="cons-solar-wrap" hidden><input type="checkbox" id="cons-solar"> Solarstrom einrechnen (Opportunitätskosten: selbst genutzter Solarstrom zur Einspeisevergütung bewertet)</label>
+    <div class="controls" id="cons-solar-wrap" hidden>
+      <label><input type="checkbox" id="cons-solar"> Solarstrom einrechnen (Opportunitätskosten: selbst genutzter Solarstrom zur Einspeisevergütung bewertet)</label>
+      <label>Umlagemodell <select id="cons-model"><option value="autarky">Autarkiegrad (alle Verbraucher gleich)</option><option value="surplus">Überschuss-PV an die Heizung</option></select></label>
+    </div>
     <div class="tablewrap"><table id="t-cons"></table></div>
   </section>
 
@@ -119,10 +122,19 @@
     <div class="warn" id="solar-missing" hidden><b>⚠</b><span>Noch keine PV-Daten. Der Kanal <code>pv_production</code> fehlt in der <code>config.yaml</code> oder hat noch nichts gesammelt (Job „meters“/„backfill“ unter „Datenstand &amp; Jobs“ prüfen). Beispiel: <code>pv_production: {source: ha, entity: sensor.solaredge_i1_ac_energy}</code></span></div>
     <div class="controls" id="solar-controls">
       <label>Zeitraum <select id="solar-month"></select></label>
+      <label>Umlagemodell <select id="solar-model"><option value="autarky">Autarkiegrad (alle Verbraucher gleich)</option><option value="surplus">Überschuss-PV an die Heizung</option></select></label>
       <label><input type="checkbox" id="solar-value"> Solarstrom mit Einspeisevergütung bewerten</label>
     </div>
+    <p class="hint" id="model-hint"></p>
     <dl class="facts cols" id="solar-kpi"></dl>
     <div class="tablewrap" id="solar-table"><table id="t-solar"></table></div>
+  </section>
+
+  <section class="panel" id="heatpv-panel" hidden>
+    <h2>Heizenergie: Anteil aus PV</h2>
+    <p class="hint" id="heatpv-hint"></p>
+    <div class="chart"><canvas id="c-heatpv"></canvas></div>
+    <div class="tablewrap"><table id="t-heatpv"></table></div>
   </section>
 
   <section class="panel" id="years-panel">

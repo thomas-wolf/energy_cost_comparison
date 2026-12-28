@@ -296,8 +296,13 @@ def compute(cfg, db, tariffs, d_from=None, d_to=None):
     oct_max = max(tariffs.oct_q)
     cons = {k: {"kwh": 0.0, "o": 0.0, "t": 0.0} for k in ("ev", "dhw", "heat", "rest", "exp")}
     zs = lambda: {"q": 0, "pv": 0.0, "exp": 0.0, "imp": 0.0, "ev": 0.0, "dhw": 0.0, "heat": 0.0,
-                  "imp_o": 0.0, "imp_t": 0.0, "pv_fit": 0.0, "exp_fit": 0.0}
+                  "imp_o": 0.0, "imp_t": 0.0, "pv_fit": 0.0, "exp_fit": 0.0,
+                  # Überschuss-Modell: PV für Heizung nur aus dem, was Haus, Auto und Warmwasser übrig lassen (tageweise gerechnet)
+                  "b_heat_pv": 0.0, "b_ev_pv": 0.0, "b_dhw_pv": 0.0, "b_rest_pv": 0.0, "b_heat_pv_fit": 0.0,
+                  "b_heat_o": 0.0, "b_heat_t": 0.0, "b_ev_o": 0.0, "b_ev_t": 0.0,
+                  "b_dhw_o": 0.0, "b_dhw_t": 0.0, "b_rest_o": 0.0, "b_rest_t": 0.0}
     sol = defaultdict(zs)
+    sold = defaultdict(lambda: defaultdict(float))  # je Tag: Summen für das Überschuss-Modell
     hs = cfg.get("heating_season") or {}
     hs_a, hs_e = int(hs.get("start_month", 9)), int(hs.get("end_month", 5))
 
@@ -351,6 +356,17 @@ def compute(cfg, db, tariffs, d_from=None, d_to=None):
                 acc["imp_t"] += imp * r["pt"]
                 acc["pv_fit"] += r["pv"] * r["fi_t"]
                 acc["exp_fit"] += exp * r["fi_t"]
+            dd_ = sold[day]
+            dd_["mon"], dd_["sk"] = r["loc"].strftime("%Y-%m"), sk
+            self_q = max(r["pv"] - exp, 0.0)
+            dd_["pv"] += r["pv"]; dd_["exp"] += exp; dd_["imp"] += imp
+            dd_["pv_fit"] += r["pv"] * r["fi_t"]
+            for k_, tot_ in (("ev", r["ev_tot"]), ("dhw", r["dhw_tot"]), ("heat", r["heat_tot"])):
+                dd_[k_] += tot_
+                dd_[k_ + "_o"] += tot_ * r["po"]
+                dd_[k_ + "_t"] += tot_ * r["pt"]
+            dd_["tot_o"] += (imp + self_q) * r["po"]
+            dd_["tot_t"] += (imp + self_q) * r["pt"]
         cons["exp"]["kwh"] += exp
         cons["exp"]["o"] -= exp * fi_o / 100.0
         cons["exp"]["t"] -= exp * r["fi_t"] / 100.0
@@ -364,6 +380,28 @@ def compute(cfg, db, tariffs, d_from=None, d_to=None):
         prof[i]["pt"].append(r["pt"])
         prof[i]["imp"] += imp
         prof[i]["n"] += 1
+
+    # Überschuss-Modell je Tag: Haus, Auto und Warmwasser bekommen PV zuerst; nur was übrig bleibt (sonst exportiert), geht an die Heizung.
+    for day_, d_ in sold.items():
+        self_d = max(d_["pv"] - d_["exp"], 0.0)
+        rest_d = max(d_["imp"] + self_d - d_["ev"] - d_["dhw"] - d_["heat"], 0.0)
+        others = d_["ev"] + d_["dhw"] + rest_d
+        hp = min(d_["heat"], max(self_d - others, 0.0))
+        oth_pv = min(self_d - hp, others) if others > 0 else 0.0
+        frac = hp / d_["heat"] if d_["heat"] > 0 else 0.0
+        fit_avg = d_["pv_fit"] / d_["pv"] if d_["pv"] > 0 else 0.0
+        for acc in [sol[d_["mon"]], sol["_all"]] + ([sol[d_["sk"]]] if d_["sk"] else []):
+            acc["b_heat_pv"] += hp
+            acc["b_heat_pv_fit"] += hp * fit_avg
+            for sfx in ("o", "t"):
+                acc["b_heat_" + sfx] += d_["heat_" + sfx] * (1.0 - frac)   # nur der Netzanteil der Heizung kostet
+                acc["b_ev_" + sfx] += d_["ev_" + sfx]
+                acc["b_dhw_" + sfx] += d_["dhw_" + sfx]
+                acc["b_rest_" + sfx] += max(d_["tot_" + sfx] - d_["ev_" + sfx] - d_["dhw_" + sfx] - d_["heat_" + sfx], 0.0)
+            if others > 0:
+                acc["b_ev_pv"] += oth_pv * d_["ev"] / others
+                acc["b_dhw_pv"] += oth_pv * d_["dhw"] / others
+                acc["b_rest_pv"] += oth_pv * rest_d / others
 
     days_equiv = tot["q"] / 96.0
     fee_o = float(cfg["octopus"]["base_fee_eur_month"]) * 12 / 365.0
@@ -414,6 +452,20 @@ def compute(cfg, db, tariffs, d_from=None, d_to=None):
             cats.append({"id": k, "label": label, "kwh": kwh, "solar_kwh": sol_k, "grid_kwh": grid_k,
                          "cost_octopus_eur": grid_k * p_o / 100.0, "cost_tibber_eur": grid_k * p_t / 100.0,
                          "solar_value_octopus_eur": sol_k * fi_o / 100.0, "solar_value_tibber_eur": sol_k * fit_t / 100.0})
+        cats_b = []
+        for k, label, kwh, pv_k, on in (("heat", "Heizung (WP)", a["heat"], a["b_heat_pv"], has_heat), ("dhw", "Warmwasser", a["dhw"], a["b_dhw_pv"], has_dhw),
+                                        ("ev", "Auto", a["ev"], a["b_ev_pv"], has_ev), ("rest", "Haus (Rest)", rest, a["b_rest_pv"], True)):
+            if not on:
+                continue
+            # Heizung: nur der Netzanteil kostet, der Überschuss-PV-Anteil ist gratis bzw. zur Einspeisevergütung bewertbar.
+            # Alle anderen Kategorien: kompletter Verbrauch zum jeweiligen Preis (PV-Anteil wie eingekaufter Strom).
+            cats_b.append({"id": k, "label": label, "kwh": kwh, "solar_kwh": pv_k, "grid_kwh": kwh - pv_k,
+                           "cost_octopus_eur": a["b_" + k + "_o"] / 100.0, "cost_tibber_eur": a["b_" + k + "_t"] / 100.0,
+                           "solar_value_octopus_eur": pv_k * fi_o / 100.0 if k == "heat" else 0.0,
+                           "solar_value_tibber_eur": a["b_heat_pv_fit"] / 100.0 if k == "heat" else 0.0})
+        cats_b.append({"id": "all", "label": "Gesamt", "kwh": total, "solar_kwh": sum(c["solar_kwh"] for c in cats_b),
+                       "grid_kwh": sum(c["grid_kwh"] for c in cats_b),
+                       **{f: sum(c[f] for c in cats_b) for f in ("cost_octopus_eur", "cost_tibber_eur", "solar_value_octopus_eur", "solar_value_tibber_eur")}})
         cred_o, cred_t = a["exp"] * fi_o / 100.0, a["exp_fit"] / 100.0
         fee_o_m, fee_t_m = fee_of("octopus", a["q"]), fee_of("tibber", a["q"])
         grid_o, grid_t = a["imp_o"] / 100.0, a["imp_t"] / 100.0
@@ -425,7 +477,7 @@ def compute(cfg, db, tariffs, d_from=None, d_to=None):
                 "import_kwh": a["imp"], "consumption_kwh": total, "autarky": aut,
                 "self_share_of_pv": self_kwh / a["pv"] if a["pv"] > 0 else None,
                 "price_octopus_ct": p_o, "price_tibber_ct": p_t, "feed_in_octopus_ct": fi_o, "feed_in_tibber_ct": fit_t,
-                "cats": cats}
+                "cats": cats, "cats_surplus": cats_b}
 
     solar = None
     if has_pv:
