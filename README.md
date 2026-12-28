@@ -116,3 +116,7 @@ Das Diagramm „Heizung + Warmwasser: Anteil aus PV“ (Tab Solar) zeigt je Mona
 - **Tagesbilanz:** Auto + Heizung + Warmwasser können nicht mehr verbrauchen als das ganze Haus (Netzbezug + PV - Einspeisung). Überschreiten sie das an einem Tag, werden sie an diesem Tag anteilig gekürzt. Der Tab Solar nennt die gekürzte Menge.
 
 Rohwerte prüfen: `docker compose exec tarifvergleich python -m tarifvergleich.check`.
+
+## Heizstab rückwirkend
+
+Für `heat_heater` und `dhw_heater` lädt der Nachlade-Job die Stundenwerte des Heizstab-Zählers aus der HA-Langzeitstatistik. Ob er für Heizung oder Warmwasser lief, ist dort nicht gespeichert und wird geschätzt: Ist einer der beiden Kanäle gemessen, bekommt der andere den Rest; sonst wird nach dem Verbrauch von Heizung und Warmwasser in derselben Stunde aufgeteilt (ersatzweise am selben Tag). Gemessene Werte werden nie überschrieben.

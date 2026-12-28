@@ -247,6 +247,54 @@ def collect(cfg, db, now=None):
 
 
 # ---------------------------------------------------------------- Backfill aus HA-Langzeitstatistik
+HEATER_BASE = {"heat_heater": "heating", "dhw_heater": "dhw"}  # Heizstab-Kanal -> zugehöriger Wärmepumpen-Kanal
+
+
+def split_heater(cfg, db, names, hours):
+    """Heizstab-Stundenwerte {ts: kWh} auf Heizung und Warmwasser aufteilen (für Zeiten ohne Messung mit Bedingung).
+    Ist einer der Kanäle in der Stunde gemessen, bekommt der andere den Rest. Sonst Aufteilung nach Verbrauch von
+    Heizung und Warmwasser in der Stunde, ersatzweise am selben Tag, ersatzweise alles Heizung."""
+    tz = ZoneInfo(cfg["timezone"])
+    day_of = lambda ts: datetime.fromtimestamp(ts, tz).date()
+    chans = list(HEATER_BASE) + list(HEATER_BASE.values())
+    by_h, by_d, measured = {}, {}, {}
+    with db.conn() as c:
+        rows = c.execute("SELECT ts, channel, kwh, res FROM energy WHERE channel IN (?,?,?,?)", chans).fetchall()
+    for r in rows:
+        h, ch = r["ts"] - r["ts"] % 3600, r["channel"]
+        if ch in HEATER_BASE:
+            if r["res"] == "q":
+                m = measured.setdefault((h, ch), [0, 0.0])
+                m[0] += 1
+                m[1] += r["kwh"]
+        else:
+            by_h[(h, ch)] = by_h.get((h, ch), 0.0) + r["kwh"]
+            k = (day_of(h), ch)
+            by_d[k] = by_d.get(k, 0.0) + r["kwh"]
+    out = []
+    for h, kwh in hours.items():
+        full = {ch: measured[(h, ch)][1] for ch in HEATER_BASE if measured.get((h, ch), (0,))[0] == 4}
+        if "dhw_heater" in full:
+            share = max(kwh - full["dhw_heater"], 0.0) / kwh if kwh > 0 else 0.0
+        elif "heat_heater" in full:
+            share = min(full["heat_heater"] / kwh, 1.0) if kwh > 0 else 0.0
+        else:
+            share = 1.0
+            for src, key in ((by_h, h), (by_d, day_of(h))):
+                a, b = src.get((key, "heating"), 0.0), src.get((key, "dhw"), 0.0)
+                if a + b > 0.01:
+                    share = a / (a + b)
+                    break
+        for name in names:
+            v = kwh * (share if name == "heat_heater" else 1.0 - share)
+            if v <= limit_kwh(name, cfg["channels"][name], 3600):
+                out += [(h + i * Q, name, v / 4.0, "est") for i in range(4)]
+    with db.conn() as c:
+        before = c.total_changes
+        c.executemany("INSERT OR IGNORE INTO energy(ts, channel, kwh, res) VALUES(?,?,?,?)", out)
+        return c.total_changes - before
+
+
 def backfill_ha(cfg, db):
     """Stundenwerte aus der HA-Statistik holen und gleichmäßig auf Viertelstunden verteilen.
     Zähler: Änderung je Stunde. Leistungssensoren: Stundenmittel × 1 h (innerhalb der Stunde wird
@@ -256,7 +304,7 @@ def backfill_ha(cfg, db):
     drop_implausible(cfg, db)
 
     ha = {n: s for n, s in (cfg.get("channels") or {}).items()
-          if s.get("source", "ha") == "ha" and s.get("kind") != "gated"}  # gated: keine Historie der Bedingung
+          if s.get("source", "ha") == "ha"}
     if not ha:
         return "keine HA-Kanäle"
     tz = ZoneInfo(cfg["timezone"])
@@ -300,6 +348,8 @@ def backfill_ha(cfg, db):
         return int(s / 1000) if isinstance(s, (int, float)) else int(datetime.fromisoformat(s).timestamp())
 
     for name, spec in ha.items():
+        if spec.get("kind") == "gated":
+            continue  # Historie der Bedingung fehlt: Aufteilung wird unten geschätzt
         eid, power = spec["entity"], spec.get("kind") == "power"
         res_count, res_power = results[starts[name]]
         rows = (res_power if power else res_count).get(eid, [])
@@ -320,4 +370,20 @@ def backfill_ha(cfg, db):
             before = c.total_changes
             c.executemany("INSERT OR IGNORE INTO energy(ts, channel, kwh, res) VALUES(?,?,?,?)", out)
             inserted += c.total_changes - before
-    return f"{inserted} Viertelstunden aus HA-Stundenstatistik ergänzt"
+    msg = f"{inserted} Viertelstunden aus HA-Stundenstatistik ergänzt"
+    by_entity = {}
+    for name, spec in ha.items():
+        if spec.get("kind") == "gated" and name in HEATER_BASE:
+            by_entity.setdefault(spec["entity"], []).append(name)
+    for eid, names in by_entity.items():
+        hours = {}
+        for name in names:
+            f = float(ha[name].get("factor", 1.0)) * UNIT_TO_KWH.get(units.get(eid) or "kwh", 1.0)
+            for r in results[starts[name]][0].get(eid, []):
+                if r.get("change") is not None:
+                    hours[to_ts(r["start"])] = max(float(r["change"]), 0.0) * f
+        if hours:
+            msg += f"; Heizstab: {split_heater(cfg, db, names, hours)} Viertelstunden geschätzt aufgeteilt"
+        else:
+            msg += f"; Heizstab: keine Langzeitstatistik für {eid}"
+    return msg

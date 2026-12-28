@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS tibber(
     ts INTEGER PRIMARY KEY, total_ct REAL NOT NULL, energy_ct REAL, tax_ct REAL, fetched INTEGER);
 CREATE TABLE IF NOT EXISTS energy(
     ts INTEGER NOT NULL, channel TEXT NOT NULL, kwh REAL NOT NULL,
-    res TEXT NOT NULL DEFAULT 'q',          -- q=gemessen, gap=Lücke gleichverteilt, h=aus Stundenstatistik
+    res TEXT NOT NULL DEFAULT 'q',          -- q=gemessen, gap=Lücke gleichverteilt, h=aus Stundenstatistik, est=geschätzt
     PRIMARY KEY(ts, channel));
 CREATE TABLE IF NOT EXISTS reading(
     channel TEXT PRIMARY KEY, ts INTEGER NOT NULL, value REAL NOT NULL);

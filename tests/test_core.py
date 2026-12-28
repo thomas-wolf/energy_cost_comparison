@@ -367,6 +367,46 @@ def test_counter_jumps_are_removed_and_not_collected():
         assert abs(c.execute("SELECT SUM(kwh) FROM energy WHERE channel='ev'").fetchone()[0] - 3.75) < 1e-9
 
 
+def test_heater_history_is_split_between_heating_and_hot_water():
+    import json as js
+    import websockets.sync.client as wsc
+    cfg, db, t = mkenv()
+    cfg["start_date"] = "2025-12-01"
+    cfg["home_assistant"] = {"url": "http://ha", "token": "x"}
+    gate = {"entity": "sensor.act", "equals": "Hot Water"}
+    cfg["channels"] = {"heating": {"entity": "s.heat", "kind": "daily"}, "dhw": {"entity": "s.ww", "kind": "daily"},
+                       "heat_heater": {"entity": "s.rod", "kind": "gated", "gate": gate},
+                       "dhw_heater": {"entity": "s.rod", "kind": "gated", "gate": gate}}
+    h0 = int(time.mktime((2025, 12, 1, 0, 0, 0, 0, 0, 0)))
+    hist = {"s.heat": [2, 0, 3, 1], "s.ww": [0, 1, 1, 1], "s.rod": [4, 2, 4, 4]}
+    with db.conn() as c:   # Stunde 3: Warmwasser-Heizstab gemessen = 0 -> alles Heizung
+        c.executemany("INSERT INTO energy VALUES(?,'dhw_heater',0,'q')", [(h0 + 3 * 3600 + i * 900,) for i in range(4)])
+
+    class Ws:
+        def __init__(self): self.q = [{"type": "auth_required"}]
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+        def recv(self, timeout=None): return js.dumps(self.q.pop(0))
+        def send(self, m):
+            m = js.loads(m)
+            if m["type"] == "auth":
+                self.q.append({"type": "auth_ok"})
+            elif m["type"].endswith("metadata"):
+                self.q.append({"id": m["id"], "result": [{"statistic_id": s, "statistics_unit_of_measurement": "kWh"} for s in hist]})
+            else:
+                self.q.append({"id": m["id"], "result": {s: [{"start": (h0 + i * 3600) * 1000, "change": v} for i, v in enumerate(hist[s])] for s in m["statistic_ids"]}})
+    old, wsc.connect = wsc.connect, lambda *a, **k: Ws()
+    try:
+        msg = meters.backfill_ha(cfg, db)
+        assert "geschätzt aufgeteilt" in msg
+        assert meters.backfill_ha(cfg, db).startswith("0 ")   # zweiter Lauf ändert nichts
+    finally:
+        wsc.connect = old
+    with db.conn() as c:
+        get = lambda ch: [round(c.execute("SELECT SUM(kwh) FROM energy WHERE channel=? AND ts>=? AND ts<?", (ch, h0 + i * 3600, h0 + (i + 1) * 3600)).fetchone()[0], 6) for i in range(4)]
+        assert get("heat_heater") == [4, 0, 3, 4] and get("dhw_heater") == [0, 2, 1, 0]
+
+
 def test_solar_years_groups_by_year_and_month():
     cfg, db, t = mkenv()
     with db.conn() as c:
