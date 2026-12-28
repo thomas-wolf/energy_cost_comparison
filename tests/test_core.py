@@ -345,6 +345,25 @@ def test_counter_dropping_to_zero_does_not_count_total_again():
         assert abs(c.execute("SELECT SUM(kwh) FROM energy WHERE channel='ev'").fetchone()[0] - 1.0) < 1e-9
 
 
+def test_counter_jumps_are_removed_and_not_collected():
+    cfg, db, t = mkenv()
+    cfg["channels"] = {"ev": {"source": "ha", "entity": "sensor.x"}}
+    with db.conn() as c:
+        c.execute("INSERT INTO energy(ts,channel,kwh,res) VALUES (900,'ev',1613.8,'h')")
+        c.execute("INSERT INTO energy(ts,channel,kwh,res) VALUES (1800,'ev',2.75,'h')")
+    assert meters.drop_implausible(cfg, db) == 1
+    vals = iter([10.0, 6000.0, 6001.0])
+    old = meters.read_channel
+    meters.read_channel = lambda *a: next(vals)
+    try:
+        for i in range(3):
+            meters.collect(cfg, db, 1_700_000_100 - 1_700_000_100 % 900 + i * 900)
+    finally:
+        meters.read_channel = old
+    with db.conn() as c:
+        assert abs(c.execute("SELECT SUM(kwh) FROM energy WHERE channel='ev'").fetchone()[0] - 3.75) < 1e-9
+
+
 def test_solar_years_groups_by_year_and_month():
     cfg, db, t = mkenv()
     with db.conn() as c:

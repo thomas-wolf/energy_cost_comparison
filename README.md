@@ -110,3 +110,7 @@ Im Tab Solar und bei „Kosten nach Verbraucher“ (Tarifvergleich, mit Häkchen
 
 Das Diagramm „Heizung + Warmwasser: Anteil aus PV“ (Tab Solar) zeigt je Monat und Heizsaison, wie viel der Energie für Heizung und Warmwasser rechnerisch aus PV kam, nach dem gewählten Modell.
 
+## Zählersprünge
+
+Werte über 50 kW Durchschnittsleistung (je Kanal mit `max_kw` änderbar) gelten als Zählersprung: Sie werden beim Einlesen ignoriert und beim Nachladen der Historie aus der Datenbank entfernt. Prüfen: `docker compose exec tarifvergleich python -m tarifvergleich.check`.
+

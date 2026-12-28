@@ -168,6 +168,26 @@ def _power_cum_at(name, t):
     return hist[-1][1] if t - hist[-1][0] <= 45 else None
 
 
+# Mehr als das fließt in keinem Haushalt: größere Werte sind Zählersprünge (z. B. Zähler kurz 0, dann wieder Gesamtstand).
+MAX_KW = 50.0
+
+
+def _limit_kwh(spec, seconds=Q):
+    """Größter plausibler Wert für einen Zeitraum; je Kanal mit max_kw änderbar."""
+    return float(spec.get("max_kw", MAX_KW)) * seconds / 3600.0
+
+
+def drop_implausible(cfg, db):
+    """Bereits gespeicherte Zählersprünge entfernen."""
+    removed = 0
+    with db.conn() as c:
+        for name, spec in (cfg.get("channels") or {}).items():
+            removed += c.execute("DELETE FROM energy WHERE channel=? AND kwh>?", (name, _limit_kwh(spec))).rowcount
+    if removed:
+        log.warning("%d unplausible Viertelstundenwerte (Zählersprünge) entfernt", removed)
+    return removed
+
+
 # ---------------------------------------------------------------- Viertelstunden-Collector
 def collect(cfg, db, now=None):
     """Einmal pro Viertelstunde aufrufen: liest alle Kanäle, schreibt kWh je Intervall."""
@@ -207,6 +227,9 @@ def collect(cfg, db, now=None):
                     else:
                         delta = None
                         log.warning("Zähler %s zurückgesetzt (%.3f -> %.3f), Intervall verworfen", name, prev["value"], v)
+                    if delta is not None and delta > _limit_kwh(spec, gap * Q):
+                        log.warning("Zähler %s: Sprung um %.1f kWh unplausibel, Intervall verworfen", name, delta)
+                        delta = None
                     if delta is not None:
                         per, res = delta / gap, ("q" if gap == 1 else "gap")
                         c.executemany("INSERT OR REPLACE INTO energy(ts, channel, kwh, res) VALUES(?,?,?,?)",
@@ -228,6 +251,8 @@ def backfill_ha(cfg, db):
     Zähler: Änderung je Stunde. Leistungssensoren: Stundenmittel × 1 h (innerhalb der Stunde wird
     Bezug/Einspeisung dabei saldiert, daher nur eine Näherung). Überschreibt nie vorhandene Werte."""
     from websockets.sync.client import connect  # lazy: nur hier gebraucht
+
+    drop_implausible(cfg, db)
 
     ha = {n: s for n, s in (cfg.get("channels") or {}).items()
           if s.get("source", "ha") == "ha" and s.get("kind") != "gated"}  # gated: keine Historie der Bedingung
@@ -285,6 +310,9 @@ def backfill_ha(cfg, db):
             if val is None:
                 continue
             kwh = (_direction(float(val) * f, spec) if power else max(float(val), 0.0) * f)  # kW × 1 h = kWh
+            if kwh > _limit_kwh(spec, 3600):
+                log.warning("Statistik %s: %.1f kWh in einer Stunde unplausibel, ignoriert", name, kwh)
+                continue
             ts = to_ts(r["start"])
             out += [(ts + i * Q, name, kwh / 4.0, "h") for i in range(4)]
         with db.conn() as c:
