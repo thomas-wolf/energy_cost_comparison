@@ -534,6 +534,30 @@ def test_actual_allocate_scales_to_bill():
         pass
 
 
+def test_day_prices_cover_whole_day():
+    """Tagesansicht: Preise bis Mitternacht, auch wenn der Verbrauch erst bis mittags vorliegt."""
+    import tempfile
+    from datetime import date, datetime
+    from zoneinfo import ZoneInfo
+    from tarifvergleich import compare, config
+    from tarifvergleich.db import Db
+    from tarifvergleich.tariffs import Tariffs
+    cfg = config.load("/nonexistent")
+    cfg["channels"] = {"grid_import": {}}
+    tz = ZoneInfo(cfg["timezone"])
+    for day, n in ((date(2026, 12, 30), 96), (date(2026, 10, 25), 100), (date(2026, 3, 29), 92)):  # auch Zeitumstellung
+        db = Db(tempfile.mkdtemp() + "/t.db")
+        t0 = int(datetime(day.year, day.month, day.day, tzinfo=tz).timestamp())
+        with db.conn() as c:
+            c.executemany("INSERT INTO spot(ts, eur_mwh) VALUES(?,?)", [(t0 + i * 900, 100.0) for i in range(n - 1)])
+            c.executemany("INSERT INTO energy(ts, channel, kwh, res) VALUES(?,?,?,?)", [(t0 + i * 900, "grid_import", 0.5, "q") for i in range(48)])
+        d = compare.compute(cfg, db, Tariffs(cfg, db), day, day)
+        p = d["day_prices"]
+        assert len(d["intraday"]) == 48 and len(p) == n and p[0]["t"] == "00:00" and p[-1]["t"] == "23:45"
+        assert p[60]["tibber_ct"] is not None and p[60]["import_kwh"] is None and p[10]["import_kwh"] == 0.5
+        assert p[-1]["tibber_ct"] is None and p[-1]["octopus_ct"] is not None  # fehlender Börsenpreis = Lücke
+
+
 def test_pvhistory_parsers():
     from tarifvergleich import pvhistory
     csv = "Datum;Ertrag\n01.11.2025;2,5\n2025-11-02,3.25\nSumme;5\n"

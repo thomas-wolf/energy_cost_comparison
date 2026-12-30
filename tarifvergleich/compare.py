@@ -576,6 +576,17 @@ def compute(cfg, db, tariffs, d_from=None, d_to=None):
             "max_tibber_ct": max((r["pt"] for r in recs), default=None),
         })
 
+    # Tagesansicht: Preise für den ganzen Kalendertag (Day-Ahead steht am Vortag fest), Verbrauch nur bis jetzt
+    day_prices = None
+    if intraday:
+        day = recs[0]["loc"].date()
+        t0 = int(datetime.combine(day, dtime.min, tz).timestamp())
+        t1 = int(datetime.combine(day + timedelta(days=1), dtime.min, tz).timestamp())
+        imp_by_ts = {r["ts"]: r["imp"] for r in recs}
+        day_prices = [{"ts": ts, "t": tariffs.local(ts).strftime("%H:%M"), "octopus_ct": tariffs.octopus_ct(ts),
+                       "tibber_ct": tariffs.tibber_ct(ts, spot.get(ts), api.get(ts)), "import_kwh": imp_by_ts.get(ts)}
+                      for ts in range(t0, t1, Q)]
+
     profile = []
     for i, p in enumerate(prof):
         profile.append({
@@ -592,7 +603,7 @@ def compute(cfg, db, tariffs, d_from=None, d_to=None):
                   "days_equiv": days_equiv, "quarters": tot["q"]},
         "has_ev": has_ev, "has_dhw": has_dhw, "optimized": optimized,
         "billing_day": int(cfg.get("billing_day", 12)),
-        "has_heat": has_heat, "consumers": consumers, "has_pv": has_pv, "solar": solar, "intraday": intraday,
+        "has_heat": has_heat, "consumers": consumers, "has_pv": has_pv, "solar": solar, "intraday": intraday, "day_prices": day_prices,
         "has_bat": bat_on,
         "battery": ({"capacity_kwh": float(bcfg["capacity_kwh"]), "usable_share": float(bcfg.get("usable_share", 0.9)),
                      "max_kw": float(bcfg.get("max_kw", 5.0)), "round_trip_eff": float(bcfg.get("round_trip_eff", 1.0)),

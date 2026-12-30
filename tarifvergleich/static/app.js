@@ -55,6 +55,23 @@ const endLabels = {
   },
 };
 
+/* Senkrechte Linie bei der aktuellen Viertelstunde (idx < 0: keine) */
+const nowLine = (idx) => ({
+  id: "nowLine",
+  beforeDatasetsDraw({ ctx, chartArea, scales }) {
+    if (idx < 0) return;
+    const x = scales.x.getPixelForValue(idx);
+    ctx.save();
+    ctx.strokeStyle = cssv("--text-secondary");
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath();
+    ctx.moveTo(x, chartArea.top);
+    ctx.lineTo(x, chartArea.bottom);
+    ctx.stroke();
+    ctx.restore();
+  },
+});
+
 function baseOptions(extra = {}) {
   const tick = cssv("--text-secondary"), grid = cssv("--grid");
   return {
@@ -154,10 +171,11 @@ function render(d) {
 
   /* Preisprofil */
   const p = dayMode
-    ? d.intraday.map((r) => ({ t: r.t, octopus: r.octopus_ct, tibber_avg: r.tibber_ct, import_kwh_avg: r.import_kwh }))
+    ? d.day_prices.map((r) => ({ t: r.t, octopus: r.octopus_ct, tibber_avg: r.tibber_ct, import_kwh_avg: r.import_kwh }))
     : d.profile;
   const tb = SCEN[1], oc = SCEN[0];
-  $("#profile-hint").textContent = dayMode ? "ct/kWh brutto je Viertelstunde (Tibber aus Börsenpreis + Aufschlag modelliert)."
+  const nowIdx = dayMode ? d.day_prices.findIndex((r) => Date.now() / 1000 >= r.ts && Date.now() / 1000 < r.ts + 900) : -1;
+  $("#profile-hint").textContent = dayMode ? "ct/kWh brutto je Viertelstunde (Tibber aus Börsenpreis + Aufschlag modelliert)." + (nowIdx >= 0 ? " Preise für den ganzen Tag, senkrechte Linie: jetzt." : "")
     : "ct/kWh brutto. Tibber: Mittelwert und mittlere 80 % der Viertelstunden (10.–90. Perzentil).";
   $("#load-title").textContent = dayMode ? "Netzbezug je Viertelstunde" : "Ø Netzbezug je Viertelstunde";
   mk("#c-profile", { type: "line", data: { labels: p.map((r) => r.t), datasets: [
@@ -170,7 +188,7 @@ function render(d) {
     options: { ...baseOptions({ y: { title: { display: true, text: "ct/kWh", color: cssv("--text-secondary") } } }),
       scales: { ...baseOptions().scales, x: { ...baseOptions().scales.x, ticks: { color: cssv("--text-secondary"), maxRotation: 0, callback: (v, i) => (i % 8 === 0 ? p[i].t : "") } } },
       plugins: { legend: { labels: { color: cssv("--text-secondary"), usePointStyle: true, boxWidth: 8, filter: (l) => l.text !== "Tibber P10" } },
-        tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${nf(1).format(c.parsed.y)} ct` } } } } });
+        tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${nf(1).format(c.parsed.y)} ct` } } } } }, [nowLine(nowIdx)]);
 
   mk("#c-load", { type: "bar", data: { labels: p.map((r) => r.t), datasets: [
       { label: dayMode ? "Netzbezug" : "Ø Netzbezug", data: p.map((r) => r.import_kwh_avg), backgroundColor: cssv("--s1"), borderRadius: 3, borderSkipped: "bottom", barPercentage: 0.9, categoryPercentage: 1 } ] },
