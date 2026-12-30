@@ -407,6 +407,51 @@ def test_heater_history_is_split_between_heating_and_hot_water():
         assert get("heat_heater") == [4, 0, 3, 4] and get("dhw_heater") == [0, 2, 1, 0]
 
 
+def test_spot_falls_back_to_smard():
+    from datetime import datetime, timedelta
+    cfg, db, t = mkenv()
+    today = datetime.now(t.tz).replace(hour=0, minute=0, second=0, microsecond=0)
+    cfg["start_date"] = (today - timedelta(days=9)).date().isoformat()
+    ts = lambda d: int((today + timedelta(days=d)).timestamp())
+    weeks = [ts(-17) * 1000, ts(-10) * 1000, ts(-3) * 1000]
+    calls, mode = [], {"ec": "down", "smard": "ok"}
+
+    def fake(url, **k):
+        calls.append(url)
+        if "energy-charts" in url:
+            if mode["ec"] == "down":
+                raise RuntimeError("HTTP 503")
+            last = ts(1) if mode["ec"] == "ok" else ts(-1)
+            u = list(range(ts(-9), last, 900))
+            return {"unix_seconds": u, "price": [50.0] * len(u)}
+        if mode["smard"] == "down":
+            raise RuntimeError("HTTP 500")
+        if "index_" in url:
+            return {"timestamps": weeks}
+        w = int(url.rsplit("_", 1)[1].split(".")[0])
+        return {"series": [[w + i * 900000, 80.0 if w // 1000 + i * 900 < ts(1) else None] for i in range(672)]}
+    old, prices.http_json = prices.http_json, fake
+    try:
+        assert "SMARD" in prices.sync_spot(cfg, db)
+        assert not any(str(weeks[0]) in u for u in calls)      # nur benötigte Wochen
+        with db.conn() as c:
+            r = c.execute("SELECT MIN(ts), MAX(ts), COUNT(*) FROM spot").fetchone()
+        assert r[0] == ts(-9) and r[1] == ts(1) - 900 and r[2] == (ts(1) - ts(-9)) // 900
+        mode["ec"] = "stale"                                    # antwortet, aber ohne heutige Preise
+        assert "SMARD" in prices.sync_spot(cfg, db)
+        mode["ec"] = "ok"
+        assert "SMARD" not in prices.sync_spot(cfg, db)
+        mode.update(ec="down", smard="down")
+        try:
+            prices.sync_spot(cfg, db)
+        except RuntimeError as e:
+            assert "503" in str(e) and "500" in str(e)
+        else:
+            raise AssertionError("Ausfall beider Quellen nicht gemeldet")
+    finally:
+        prices.http_json = old
+
+
 def test_solar_years_groups_by_year_and_month():
     cfg, db, t = mkenv()
     with db.conn() as c:

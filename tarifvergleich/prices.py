@@ -1,4 +1,4 @@
-"""Preis-Collector: Börsenpreise (Energy-Charts, historisch) und Tibber (ab heute, Viertelstunde)."""
+"""Preis-Collector: Börsenpreise (Energy-Charts, bei Ausfall SMARD; historisch) und Tibber (ab heute, Viertelstunde)."""
 import logging
 import statistics
 import time
@@ -46,6 +46,32 @@ def expand_quarters(pts):
     return pts
 
 
+# ---------------------------------------------------------------- SMARD (Bundesnetzagentur), Ersatz bei Ausfall
+SMARD_URL = "https://www.smard.de/app/chart_data/4169/DE-LU"  # 4169 = Day-Ahead-Preis DE/LU in EUR/MWh
+
+
+def fetch_energy_charts(cfg, a, b):
+    base, bzn = cfg["spot"]["base_url"].rstrip("/"), cfg["spot"]["bidding_zone"]
+    js = http_json(f"{base}/price?bzn={bzn}&start={a.isoformat()}&end={b.isoformat()}", timeout=60)
+    return expand_quarters(parse_energy_charts(js))
+
+
+def fetch_smard(cfg, a, b):
+    """Viertelstundenpreise der lokalen Tage a..b. SMARD liefert Wochendateien, der Index nennt deren Startzeiten."""
+    tz = ZoneInfo(cfg["timezone"])
+    t0 = int(datetime(a.year, a.month, a.day, tzinfo=tz).timestamp())
+    e = b + timedelta(days=1)
+    t1 = int(datetime(e.year, e.month, e.day, tzinfo=tz).timestamp())
+    weeks = sorted(http_json(f"{SMARD_URL}/index_quarterhour.json", timeout=60)["timestamps"])
+    pts = []
+    for i, w in enumerate(weeks):
+        w_end = weeks[i + 1] / 1000 if i + 1 < len(weeks) else float("inf")
+        if w / 1000 < t1 and w_end > t0:
+            js = http_json(f"{SMARD_URL}/4169_DE-LU_quarterhour_{w}.json", timeout=60)
+            pts += [(int(t / 1000), float(v)) for t, v in js["series"] if v is not None and t0 <= t / 1000 < t1]
+    return pts
+
+
 def sync_spot(cfg, db, tariffs=None):
     tz = ZoneInfo(cfg["timezone"])
     start = date.fromisoformat(str(cfg["start_date"]))
@@ -54,15 +80,35 @@ def sync_spot(cfg, db, tariffs=None):
     if r["m"]:
         start = max(start, datetime.fromtimestamp(r["m"], tz).date() - timedelta(days=2))
     end = datetime.now(tz).date() + timedelta(days=1)
-    base, bzn = cfg["spot"]["base_url"].rstrip("/"), cfg["spot"]["bidding_zone"]
-    total, a, first = 0, start, True
+    today = datetime.now(tz).date()
+    fallback = cfg["spot"].get("fallback") == "smard" and cfg["spot"]["bidding_zone"] == "DE-LU"
+    total, a, first, reason = 0, start, True, None  # reason: warum Energy-Charts in diesem Lauf nicht genutzt wird
     while a <= end:
         b = min(a + timedelta(days=44), end)
-        if not first:
-            time.sleep(31)  # Energy-Charts: 2 Anfragen/Minute
-        first = False
-        js = http_json(f"{base}/price?bzn={bzn}&start={a.isoformat()}&end={b.isoformat()}", timeout=60)
-        pts = expand_quarters(parse_energy_charts(js))
+        pts = []
+        if reason is None:
+            if not first:
+                time.sleep(31)  # Energy-Charts: 2 Anfragen/Minute
+            first = False
+            try:
+                pts = fetch_energy_charts(cfg, a, b)
+                need = min(b, today)  # morgen fehlt bis zum Nachmittag, das ist kein Fehler
+                if not pts or datetime.fromtimestamp(max(t for t, _ in pts), tz).date() < need:
+                    raise RuntimeError(f"keine Preise bis {need}")
+            except Exception as e:
+                if not fallback:
+                    raise
+                reason = str(e)[:150]
+                log.warning("Energy-Charts: %s, nutze SMARD", reason)
+        if reason is not None:
+            try:
+                pts = fetch_smard(cfg, a, b) or pts
+            except Exception as e:
+                if not pts:
+                    raise RuntimeError(f"Energy-Charts: {reason}; SMARD: {e}") from e
+                log.warning("SMARD: %s", e)
+            if not pts:
+                raise RuntimeError(f"Energy-Charts: {reason}; SMARD: keine Preise für {a} bis {b}")
         with db.conn() as c:
             c.executemany("INSERT OR REPLACE INTO spot(ts, eur_mwh) VALUES(?,?)", pts)
         total += len(pts)
@@ -70,7 +116,8 @@ def sync_spot(cfg, db, tariffs=None):
     recalibrate(cfg, db)
     if tariffs:
         tariffs.refresh_calibration()
-    return f"{total} Börsenpreis-Viertelstunden ({start} bis {end})"
+    return f"{total} Börsenpreis-Viertelstunden ({start} bis {end})" + (
+        f", Ersatzquelle SMARD (Energy-Charts: {reason})" if reason else "")
 
 
 # ---------------------------------------------------------------- Tibber

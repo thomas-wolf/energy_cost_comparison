@@ -37,6 +37,7 @@ DEFAULTS = {
     "spot": {
         "bidding_zone": "DE-LU",
         "base_url": "https://api.energy-charts.info",
+        "fallback": "smard",  # Ersatzquelle, wenn Energy-Charts ausfällt (nur DE-LU); "" = aus
     },
     "ev": {
         # Zeitfenster, in dem das Auto laden darf (lokale Zeit) und max. Ladeleistung.

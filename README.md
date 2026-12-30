@@ -31,7 +31,7 @@ Zum Ausprobieren ohne echte Daten: `python -m tarifvergleich.demo /tmp/demo.db` 
 | `power` | alle 30 s | tastet Leistungs-Kanäle ab und integriert sie zu kWh |
 | `meters` | alle 15 min | liest Zähler, speichert die Differenz je Viertelstunde |
 | `tibber` | stündlich | holt Viertelstundenpreise heute/morgen (Tibber kann nicht rückwärts) |
-| `spot` | alle 3 h | Börsenpreise (Energy-Charts, DE-LU) ab `start_date`, rechnet damit Tibber-Preise der Vergangenheit nach |
+| `spot` | alle 3 h | Börsenpreise (Energy-Charts, DE-LU; bei Ausfall automatisch SMARD der Bundesnetzagentur) ab `start_date`, rechnet damit Tibber-Preise der Vergangenheit nach |
 | `backfill` | beim Start, täglich | holt die HA-Stundenstatistik für die Zeit vor dem ersten Lauf (auf Viertelstunden verteilt) |
 
 Kalibrierung: Tibber-Preis ≈ (1 + MwSt) × Börsenpreis + Aufschlag. Der Aufschlag (Netzentgelte, Abgaben, Marge) wird als Median aus den echten Tibber-Preisen bestimmt, sobald welche vorliegen. Der Wert steht unter „Datenstand & Jobs".
@@ -67,7 +67,7 @@ Nicht enthalten: Haushaltsgeräte, Wärmepumpen-Verschiebung der Heizung, zeitva
 ## Hinweise
 
 - Ein dynamischer Tarif setzt ein intelligentes Messsystem (iMSys) voraus.
-- Energy-Charts erlaubt 2 Anfragen/Minute; der Backfill wartet entsprechend. Format der Antwort (`unix_seconds`/`price`) ist tolerant geparst; falls der Job `spot` fehlschlägt, steht die Meldung im Dashboard.
+- Energy-Charts erlaubt 2 Anfragen/Minute; der Backfill wartet entsprechend. Format der Antwort (`unix_seconds`/`price`) ist tolerant geparst; fällt Energy-Charts aus oder fehlen dort Preise bis heute, holt der Job dieselben Preise von SMARD (abschaltbar mit `spot: {fallback: ""}`). Welche Quelle zuletzt genutzt wurde, steht in der Meldung des Jobs `spot`.
 - Daten liegen in `data/tarifvergleich.db` (SQLite) und lassen sich beliebig weiter auswerten.
 - Tests: `python tests/test_core.py`.
 
